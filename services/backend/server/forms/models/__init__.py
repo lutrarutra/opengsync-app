@@ -7,6 +7,7 @@ from .PoolForm import PoolForm
 from .MediaFileForm import MediaFileForm
 from .FlowCellDesignForm import FlowCellDesignForm
 from .PoolDesignForm import PoolDesignForm
+from .PlanCardLinkForm import PlanCardLinkForm
 from .TODOCommentForm import TODOCommentForm
 from .CommentForm import CommentForm
 from .ProtocolForm import ProtocolForm
@@ -31,6 +32,7 @@ __all__ = [
     "MediaFileForm",
     "FlowCellDesignForm",
     "PoolDesignForm",
+    "PlanCardLinkForm",
     "TODOCommentForm",
     "CommentForm",
     "ProtocolForm",

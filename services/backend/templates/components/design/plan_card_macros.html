@@ -1,0 +1,110 @@
+{# One card of the planning board (server/core/plan_board.Card). Every control changes one thing:
+   icons open a small editor in the card's editor slot, or act at once (tick off the to-do, resume, move). #}
+
+{% macro record_chip(href, label, status, title) %}
+<a href="{{ href }}" class="plan-chip plan-chip-record text-decoration-none" title="{{ title }}">
+    <span class="plan-chip-name">{{ label }}</span><span class="plan-chip-status">{{ status }}</span>
+</a>
+{% endmacro %}
+
+{% macro editor_button(d, kind, icon, label, active=false) %}
+<button type="button" class="plan-icon {% if active %}active{% endif %}" title="{{ label }}" aria-label="{{ label }}"
+    hx-get="{{ url_for('render_plan_card_editor', pool_design_id=d.id, kind=kind) }}"
+    hx-target="#plan-card-{{ d.id }}-editor" hx-swap="innerHTML"
+    hx-on::before-request="plan_board_close_editors('plan-card-{{ d.id }}-editor')"><i class="bi {{ icon }}"></i></button>
+{% endmacro %}
+
+{% macro plan_card(card) %}
+{% set d = card.design %}
+<article id="plan-card-{{ d.id }}" class="plan-card {% if card.manual %}plan-card-manual{% endif %} {% if d.hold_reason %}plan-card-hold{% endif %}"
+    data-pool-design-id="{{ d.id }}">
+    <div class="plan-card-top">
+        <span class="plan-card-name">{{ d.name }}</span>
+        {% set days = card.days_to_expected %}
+        {% if days is not none %}
+        <button type="button" class="plan-card-when {% if days < 0 and card.placement.column in ('heard', 'agreed', 'requested') %}late{% endif %}"
+            title="Expected arrival {{ d.expected_date }}: click to change"
+            hx-get="{{ url_for('render_plan_card_editor', pool_design_id=d.id, kind='date') }}"
+            hx-target="#plan-card-{{ d.id }}-editor" hx-swap="innerHTML"
+            hx-on::before-request="plan_board_close_editors('plan-card-{{ d.id }}-editor')">
+            {% if days == 0 %}today{% elif days > 0 %}in {{ days }}d{% else %}{{ -days }}d ago{% endif %}
+        </button>
+        {% endif %}
+    </div>
+
+    {% set facts = [] %}
+    {% if d.contact %}{% set _ = facts.append(d.contact) %}{% endif %}
+    {% if d.num_samples %}{% set _ = facts.append(d.num_samples ~ " × " ~ (d.library_type.abbreviation if d.library_type else "samples")) %}
+    {% elif d.library_type %}{% set _ = facts.append(d.library_type.abbreviation) %}{% endif %}
+    {% if facts %}<div class="plan-card-facts">{{ facts | join(" · ") }}</div>{% endif %}
+
+    <div class="plan-card-meta">
+        {% if card.num_m_reads %}
+        <span class="plan-num" title="{% if card.reads_from_pool %}Requested reads of pool {{ d.pool.name }}{% else %}Reads planned on this card{% endif %}">
+            {{ "%g" | format(card.num_m_reads) }} M{% if card.reads_from_pool %}<sup>pool</sup>{% endif %}
+        </span>
+        {% endif %}
+        <span class="plan-num" title="R1-I1-I2-R2 cycles">{{ card.cycles }}</span>
+        {% if card.arrives_as %}
+        <span title="{% if card.request %}Submission type of {{ card.request.identifier }}{% else %}Expected submission type{% endif %}">{{ card.arrives_as.label }}</span>
+        {% endif %}
+    </div>
+
+    {% if card.request or d.pool or d.flow_cell_design %}
+    <div class="plan-chips">
+        {% if card.request %}
+        {{ record_chip(url_for('seq_request_page', seq_request_id=card.request.id), card.request.identifier, card.request.status.label,
+            card.request.name ~ (" (via pool " ~ d.pool.name ~ ")" if not d.seq_request and d.pool else "")) }}
+        {% endif %}
+        {% if d.pool %}
+        {{ record_chip(url_for('pool_page', pool_id=d.pool.id), d.pool.name, d.pool.status.label, "Pool " ~ d.pool.name) }}
+        {% if d.pool.experiment %}
+        {{ record_chip(url_for('experiment_page', experiment_id=d.pool.experiment.id), d.pool.experiment.name, d.pool.experiment.status.label, "Experiment " ~ d.pool.experiment.name) }}
+        {% endif %}
+        {% endif %}
+        {% if d.flow_cell_design %}
+        <a href="{{ url_for('design') }}?tab=design-flow-cells-tab" class="plan-chip text-decoration-none"
+            title="Planned on flow cell design {{ d.flow_cell_design.name }}"><i class="bi bi-grid-3x3-gap"></i> {{ d.flow_cell_design.name }}</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="plan-card-why" title="Why the card is in this column">{{ card.placement.reason }}</div>
+    {% if card.next_in_platform %}
+    <div class="plan-card-next" title="Next step of the request, from its Status tab">
+        Next in platform: {{ card.next_in_platform }}{% if card.blocker %}<span class="plan-card-blocker"> · {{ card.blocker }}</span>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if d.next_step %}
+    <div class="plan-card-todo {% if d.next_step_done %}done{% endif %}">
+        <button type="button" class="plan-check" role="checkbox" aria-checked="{{ 'true' if d.next_step_done else 'false' }}"
+            title="{% if d.next_step_done %}Untick{% else %}Tick off{% endif %} (remove it with the to-do icon)" aria-label="To-do done"
+            hx-post="{{ url_for('toggle_plan_card_todo', pool_design_id=d.id) }}"
+            hx-target="#plan-card-{{ d.id }}" hx-swap="outerHTML"><i class="bi {% if d.next_step_done %}bi-check-square-fill{% else %}bi-square{% endif %}"></i></button>
+        <span>{{ d.next_step }}</span>
+    </div>
+    {% endif %}
+    {% if d.hold_reason %}
+    <div class="plan-card-flag hold">
+        <span><i class="bi bi-pause-circle"></i> On hold: {{ d.hold_reason }}</span>
+        <button type="button" class="plan-flag-action" title="Take off hold"
+            hx-post="{{ url_for('set_plan_card_hold', pool_design_id=d.id) }}" hx-vals='{"hold_reason": ""}'
+            hx-target="#plan-card-{{ d.id }}" hx-swap="outerHTML">Resume</button>
+    </div>
+    {% endif %}
+    {% for warning in card.placement.warnings %}<div class="plan-card-flag warn"><span><i class="bi bi-exclamation-triangle"></i> {{ warning }}</span></div>{% endfor %}
+
+    <div class="plan-actions">
+        <span class="plan-actions-icons">
+            {{ editor_button(d, 'date', 'bi-calendar-event', 'Expected arrival', d.expected_date is not none) }}
+            {{ editor_button(d, 'todo', 'bi-check2-square', 'To-do', d.next_step is not none) }}
+            {% if not d.hold_reason %}{{ editor_button(d, 'hold', 'bi-pause-circle', 'Put on hold') }}{% endif %}
+            {{ editor_button(d, 'link', 'bi-link-45deg', 'Link a request or pool', not card.manual) }}
+            {{ editor_button(d, 'flowcell', 'bi-grid-3x3-gap', 'Flow cell design', d.flow_cell_design_id is not none) }}
+            {{ editor_button(d, 'details', 'bi-pencil', 'Edit name, size, reads and cycles') }}
+        </span>
+    </div>
+    <div class="plan-card-editor" id="plan-card-{{ d.id }}-editor"></div>
+</article>
+{% endmacro %}

@@ -1,0 +1,446 @@
+@import "./colors.css";
+
+/* Planning board on the Design page (templates/components/design/plan_board.html).
+   Dashed card = nothing linked (placed by hand); solid card = follows a request or pool. */
+
+.plan-board-container {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 5px;
+}
+
+.plan-board-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+
+    .plan-board-note {
+        margin: 0;
+        font-size: 0.8rem;
+        color: var(--bs-secondary-color);
+        max-width: 80ch;
+    }
+}
+
+.plan-board-scroller {
+    overflow-x: auto;
+    padding-bottom: 6px;
+}
+
+.plan-board {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(200px, 1fr);
+    gap: 8px;
+    align-items: start;
+    min-width: min-content;
+}
+
+.plan-column {
+    background-color: var(--bs-tertiary-bg);
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+
+    &.plan-column-manual {
+        border: 1px dashed var(--bs-border-color);
+    }
+
+    .plan-column-head {
+        padding: 2px 2px 0;
+    }
+
+    .plan-column-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 6px;
+        font-weight: 600;
+        font-size: 0.9rem;
+    }
+
+    .plan-column-count {
+        font-weight: 400;
+        font-size: 0.8rem;
+        color: var(--bs-secondary-color);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .plan-column-hint {
+        font-size: 0.75rem;
+        color: var(--bs-secondary-color);
+        line-height: 1.25;
+    }
+
+    .plan-column-body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-height: 60px;
+        max-height: 70vh;
+        overflow-y: auto;
+    }
+
+    .plan-column-empty {
+        font-size: 0.8rem;
+        color: var(--bs-secondary-color);
+        text-align: center;
+        padding: 14px 6px;
+        border: 1px dashed var(--bs-border-color);
+        border-radius: 4px;
+    }
+
+    .plan-column-add {
+        align-self: flex-start;
+        padding: 0 2px;
+        font-size: 0.8rem;
+    }
+}
+
+.plan-card {
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 5px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.8rem;
+    min-width: 0;
+
+    &:hover, &:focus-within {
+        border-color: var(--color-cemm-blue);
+    }
+
+    &.plan-card-manual {
+        border-style: dashed;
+        cursor: grab;
+    }
+
+    &.plan-card-hold {
+        border-left: 3px solid var(--color-cemm-red);
+    }
+
+    .plan-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 6px;
+    }
+
+    .plan-card-name {
+        font-weight: 600;
+        font-size: 0.85rem;
+        overflow-wrap: anywhere;
+    }
+
+    .plan-card-when {
+        border: 0;
+        background: none;
+        padding: 0 2px;
+        border-radius: 3px;
+        color: var(--bs-secondary-color);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+
+        &:hover {
+            background-color: var(--bs-tertiary-bg);
+        }
+
+        &.late {
+            color: var(--color-cemm-red-dark);
+            font-weight: 600;
+        }
+    }
+
+    .plan-card-facts {
+        color: var(--bs-secondary-color);
+        overflow-wrap: anywhere;
+    }
+
+    .plan-card-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 10px;
+        color: var(--bs-secondary-color);
+    }
+
+    .plan-num {
+        color: var(--bs-body-color);
+        font-family: var(--bs-font-monospace);
+        font-variant-numeric: tabular-nums;
+
+        sup {
+            color: var(--bs-secondary-color);
+            font-family: var(--bs-body-font-family);
+            margin-left: 1px;
+        }
+    }
+
+    .plan-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+
+    .plan-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 3px;
+        padding: 0 5px;
+        font-size: 0.75rem;
+        background-color: var(--bs-tertiary-bg);
+        color: var(--bs-body-color);
+        max-width: 100%;
+
+        &:hover {
+            background-color: var(--bs-secondary-bg);
+        }
+    }
+
+    .plan-chip-record {
+        .plan-chip-name {
+            font-weight: 600;
+            color: var(--color-cemm-blue-dark);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .plan-chip-status {
+            color: var(--bs-secondary-color);
+            white-space: nowrap;
+        }
+    }
+
+    .plan-card-why {
+        font-size: 0.72rem;
+        color: var(--bs-secondary-color);
+        font-style: italic;
+    }
+
+    .plan-card-next {
+        color: var(--color-cemm-blue-dark);
+        font-size: 0.75rem;
+
+        .plan-card-blocker {
+            color: var(--bs-secondary-color);
+        }
+    }
+
+    .plan-card-todo {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+    }
+
+    .plan-check {
+        border: 0;
+        background: none;
+        padding: 0;
+        line-height: 1.2;
+        color: var(--bs-secondary-color);
+
+        &:hover {
+            color: var(--color-cemm-green-dark);
+        }
+    }
+
+    .plan-card-todo.done {
+        font-weight: 400;
+        color: var(--bs-secondary-color);
+
+        span {
+            text-decoration: line-through;
+        }
+        .plan-check {
+            color: var(--color-cemm-green-dark);
+        }
+    }
+
+    .plan-card-flag {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 6px;
+        font-size: 0.75rem;
+        border-radius: 3px;
+        padding: 1px 5px;
+        overflow-wrap: anywhere;
+
+        .plan-flag-action {
+            border: 0;
+            background: none;
+            padding: 0;
+            color: inherit;
+            text-decoration: underline;
+            white-space: nowrap;
+        }
+
+        &.hold {
+            background-color: color-mix(in srgb, var(--color-cemm-red) 15%, transparent);
+            color: var(--color-cemm-red-dark);
+        }
+
+        &.warn {
+            background-color: color-mix(in srgb, var(--color-orange) 15%, transparent);
+            color: #a14d06;
+        }
+    }
+}
+
+/* one row of small controls per card; each changes one thing */
+.plan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 2px;
+    padding-top: 3px;
+    border-top: 1px solid var(--bs-border-color-translucent);
+
+    .plan-actions-icons {
+        display: flex;
+        gap: 0;
+        margin-left: auto;
+    }
+}
+
+.plan-icon {
+    border: 0;
+    background: none;
+    border-radius: 3px;
+    padding: 1px 3px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    color: var(--bs-secondary-color);
+    opacity: 0.55;
+
+    &.active {
+        color: var(--color-cemm-blue-dark);
+        opacity: 1;
+    }
+
+    &:hover, &:focus-visible {
+        background-color: var(--bs-tertiary-bg);
+        color: var(--color-cemm-blue-dark);
+        opacity: 1;
+    }
+}
+
+.plan-card:hover .plan-icon, .plan-card:focus-within .plan-icon {
+    opacity: 1;
+}
+
+
+.plan-card-editor:empty {
+    display: none;
+}
+
+.plan-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 3px;
+    padding: 6px;
+    border-radius: 4px;
+    background-color: var(--bs-tertiary-bg);
+    cursor: default;
+
+    .plan-editor-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 600;
+        font-size: 0.75rem;
+    }
+
+    .plan-editor-close {
+        border: 0;
+        background: none;
+        padding: 0 2px;
+        color: var(--bs-secondary-color);
+    }
+
+    .plan-editor-buttons {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .plan-editor-note {
+        margin: 0;
+        font-size: 0.72rem;
+        color: var(--bs-secondary-color);
+    }
+
+    /* the request and pool pickers are regular form fields; keep them compact */
+    .form-group {
+        margin: 0;
+    }
+    .search-select:not(.has-value) .search-select-badge {
+        display: none;
+    }
+    .invalid-feedback-container {
+        min-height: 0 !important;
+        padding: 0 !important;
+    }
+}
+
+.plan-editor-error {
+    margin: 3px 0 0;
+    font-size: 0.75rem;
+    color: var(--color-cemm-red-dark);
+}
+
+.plan-field {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+
+    > span {
+        font-size: 0.7rem;
+        color: var(--bs-secondary-color);
+    }
+}
+
+.plan-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+}
+
+.plan-mono {
+    font-family: var(--bs-font-monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+/* name first; cycles and the button appear once you start typing */
+.plan-quick-add {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .plan-quick-add-more {
+        display: flex;
+        gap: 4px;
+    }
+
+    &:not(:focus-within):has(input[name=name]:placeholder-shown) .plan-quick-add-more {
+        display: none;
+    }
+}
+
+.plan-card-ghost {
+    opacity: 0.4;
+}

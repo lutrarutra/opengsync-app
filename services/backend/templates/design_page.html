@@ -18,6 +18,12 @@
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" data-bs-toggle="tab"
+            data-bs-target="#design-board-tab" type="button" role="tab"
+            aria-controls="design-board-tab" aria-selected="false">
+            Planning Board</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" data-bs-toggle="tab"
             data-bs-target="#design-archive-tab" type="button" role="tab"
             aria-controls="design-archive-tab" aria-selected="false">
             Archive {{ tab_count(num_archived_flowcell_designs) }}</button>
@@ -29,6 +35,11 @@
     <div class="tab-content">
         <div class="tab-pane fade show active" id="design-flow-cells-tab" role="tabpanel" aria-labelledby="design-flow-cells-tab">
             <div hx-get="{{ url_for('flow_cells') }}" hx-trigger="load" hx-swap="outerHTML">
+                {{ spinner() }}
+            </div>
+        </div>
+        <div class="tab-pane fade" id="design-board-tab" role="tabpanel" aria-labelledby="design-board-tab">
+            <div hx-get="{{ url_for('render_plan_board') }}" hx-trigger="intersect once" hx-swap="outerHTML">
                 {{ spinner() }}
             </div>
         </div>

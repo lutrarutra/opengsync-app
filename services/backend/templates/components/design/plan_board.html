@@ -1,0 +1,93 @@
+{# Planning board (server/core/plan_board.py). Cards are pool designs. Only cards with nothing linked
+   are placed by hand; the others follow their pool, then their request, and say which record put them here. #}
+{% from 'components/design/plan_card_macros.html' import plan_card with context %}
+
+<div id="plan-board" class="plan-board-container"
+    hx-get="{{ url_for('render_plan_board') }}{% if board.show_done %}?show_done=true{% endif %}"
+    hx-trigger="planBoardChanged from:body" hx-swap="outerHTML" hx-disinherit="*"
+    data-move-url="{{ url_for('move_plan_card') }}">
+    <input type="hidden" id="plan-board-show-done" name="show_done" value="{{ 'true' if board.show_done else 'false' }}">
+    <div class="plan-board-toolbar">
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+            hx-get="{{ url_for('render_plan_board') }}{% if not board.show_done %}?show_done=true{% endif %}"
+            hx-target="#plan-board" hx-swap="outerHTML">
+            {% if board.show_done %}Hide done{% else %}Show done ({{ board.num_done }}){% endif %}
+        </button>
+        <p class="plan-board-note">
+            Only <b>Heard about</b> and <b>Agreed</b> are set by hand. A card with a request or pool follows that record;
+            the line under each card says which one. The board never changes requests, pools or experiments.
+        </p>
+    </div>
+
+    <div class="plan-board-scroller">
+        <div class="plan-board">
+            {% for column in board.columns %}
+            {% set c = column.definition %}
+            <section class="plan-column {% if c.manual %}plan-column-manual{% endif %}" data-column="{{ c.key }}" aria-label="{{ c.label }}">
+                <header class="plan-column-head">
+                    <div class="plan-column-title">
+                        <span>{{ c.label }}</span>
+                        <span class="plan-column-count">{{ column.cards | length }}{% if column.num_m_reads %} · {{ "%g" | format(column.num_m_reads | round(1)) }} M{% endif %}</span>
+                    </div>
+                    <div class="plan-column-hint">{{ c.hint }}</div>
+                </header>
+                {% if c.manual %}
+                <form class="plan-quick-add" hx-post="{{ url_for('quick_add_plan_card', column=c.key) }}"
+                    hx-include="#plan-board-show-done" hx-target="#plan-board" hx-swap="outerHTML">
+                    <input class="form-control form-control-sm" name="name" maxlength="64" placeholder="+ Add: name, e.g. Novak GEX batch 2" required aria-label="Name of the new card">
+                    <div class="plan-quick-add-more">
+                        <input class="form-control form-control-sm plan-mono" name="cycles" placeholder="Cycles 51-8-8-51" required aria-label="Cycles R1-I1-I2-R2">
+                        <button type="submit" class="btn btn-sm btn-primary">Add</button>
+                    </div>
+                </form>
+                {% endif %}
+                <div class="plan-column-body" data-column="{{ c.key }}">
+                    {% for card in column.cards %}{{ plan_card(card) }}{% endfor %}
+                    {% if not column.cards %}<div class="plan-column-empty">Nothing here</div>{% endif %}
+                </div>
+            </section>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<script>
+function plan_board_close_editors(except_id) {
+    document.querySelectorAll(".plan-card-editor").forEach(function (editor) {
+        if (editor.id !== except_id) editor.innerHTML = "";
+    });
+}
+
+(function () {
+    const board = document.getElementById("plan-board");
+    if (!board) return;
+
+    load_sortablejs().then(function (Sortable) {
+        const MANUAL = ["heard", "agreed"];
+        board.querySelectorAll(".plan-column-body").forEach(function (body) {
+            const key = body.dataset.column;
+            if (!MANUAL.includes(key)) return;  // only cards with nothing linked are moved by hand
+            Sortable.create(body, {
+                group: "plan-board-manual",
+                sort: false,
+                draggable: ".plan-card-manual",
+                // controls and editors inside a card stay clickable and do not start a drag
+                filter: "button, a, input, select, textarea, label, .plan-card-editor",
+                preventOnFilter: false,
+                ghostClass: "plan-card-ghost",
+                animation: 120,
+                onEnd: function (event) {
+                    const to = event.to.dataset.column;
+                    if (to === event.from.dataset.column) return;
+                    const params = new URLSearchParams({
+                        pool_design_id: event.item.dataset.poolDesignId,
+                        column: to,
+                        show_done: document.getElementById("plan-board-show-done").value,
+                    });
+                    htmx.ajax("POST", board.dataset.moveUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
+                },
+            });
+        });
+    });
+})();
+</script>
