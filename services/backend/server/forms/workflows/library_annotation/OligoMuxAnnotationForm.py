@@ -14,7 +14,7 @@ from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotat
 class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-oligo_mux_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[  # type: ignore
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
         TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
         TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
         kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
@@ -211,25 +211,25 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
 
             for (sample_pool,), _ in sample_pooling_table.groupby(["sample_pool"], sort=False):
                 for library_type in service_type_enum.library_types:
-                    add_library(sample_pool, library_type)  # type: ignore
+                    add_library(sample_pool, library_type)
 
                 if form.workflow.metadata["antibody_capture"]:
                     if service_type_enum in C.ServiceType.get_flex_services():
-                        add_library(sample_pool, C.LibraryType.TENX_SC_ABC_FLEX)  # type: ignore
+                        add_library(sample_pool, C.LibraryType.TENX_SC_ABC_FLEX)
                     else:
-                        add_library(sample_pool, C.LibraryType.TENX_ANTIBODY_CAPTURE)  # type: ignore
+                        add_library(sample_pool, C.LibraryType.TENX_ANTIBODY_CAPTURE)
 
                 if form.workflow.metadata["vdj_b"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_B)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_B)
 
                 if form.workflow.metadata["vdj_t"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T)
 
                 if form.workflow.metadata["vdj_t_gd"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T_GD)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T_GD)
 
                 if form.workflow.metadata["crispr_screening"]:
-                    add_library(sample_pool, C.LibraryType.TENX_CRISPR_SCREENING)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_CRISPR_SCREENING)
 
             library_table = pd.DataFrame(library_table_data)
             library_table["seq_depth"] = None
@@ -238,7 +238,7 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
             kit_table["type_id"] = C.FeatureType.CMO.id
 
             if kit_table.shape[0] > 0:
-                if (existing_kit_table := form.workflow.tables.get("kit_table")) is None:  # type: ignore
+                if (existing_kit_table := form.workflow.tables.get("kit_table")) is None:
                     form.workflow.tables["kit_table"] = kit_table
                 else:
                     kit_table = pd.concat([kit_table[kit_table["type_id"] != C.FeatureType.CMO.id], existing_kit_table])

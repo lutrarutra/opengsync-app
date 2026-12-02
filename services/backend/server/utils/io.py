@@ -191,7 +191,7 @@ class ExcelWriter:
     ):        
         for column in sheet.columns:
             max_length = 0
-            column_letter = column[0].column_letter  # type: ignore
+            column_letter = column[0].column_letter
             for cell in column:
                 cell.alignment = Alignment(wrap_text=False, vertical="top")
                 try:

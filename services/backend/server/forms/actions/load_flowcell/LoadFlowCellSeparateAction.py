@@ -124,7 +124,7 @@ class LoadFlowCellSeparateAction(HTMXForm):
                 lane.sequencing_qubit_concentration = entry.measured_qubit.data
                 lane.phi_x = entry.phi_x.data
                 if lane.total_volume_ul is not None and lane.target_molarity is not None and lane.original_molarity is not None:
-                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane.original_molarity  # type: ignore
+                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane.original_molarity
                 session.save(lane)
 
             # As legacy: LOADED once every lane of the experiment is loaded (not only the posted ones)

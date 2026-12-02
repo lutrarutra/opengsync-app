@@ -80,34 +80,34 @@ class ParseMuxAnnotationForm(LibraryAnnotationWorkflowStep):
 
             for (sample_pool,), _ in form.sample_pooling_table.groupby(["sample_pool"], sort=False):
                 for library_type in service_type_enum.library_types:
-                    add_library(sample_pool, library_type)  # type: ignore
+                    add_library(sample_pool, library_type)
 
                 if form.workflow.metadata["antibody_capture"]:
                     if service_type_enum in C.ServiceType.get_flex_services():
-                        add_library(sample_pool, C.LibraryType.TENX_SC_ABC_FLEX)  # type: ignore
+                        add_library(sample_pool, C.LibraryType.TENX_SC_ABC_FLEX)
                     else:
-                        add_library(sample_pool, C.LibraryType.TENX_ANTIBODY_CAPTURE)  # type: ignore
+                        add_library(sample_pool, C.LibraryType.TENX_ANTIBODY_CAPTURE)
 
                 if form.workflow.metadata["vdj_b"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_B)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_B)
 
                 if form.workflow.metadata["vdj_t"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T)
 
                 if form.workflow.metadata["vdj_t_gd"]:
-                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T_GD)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_VDJ_T_GD)
 
                 if form.workflow.metadata["crispr_screening"]:
-                    add_library(sample_pool, C.LibraryType.TENX_CRISPR_SCREENING)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.TENX_CRISPR_SCREENING)
 
                 if form.workflow.metadata.get("parse_crispr", False):
-                    add_library(sample_pool, C.LibraryType.PARSE_SC_CRISPR)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.PARSE_SC_CRISPR)
                 
                 if form.workflow.metadata.get("parse_tcr", False):
-                    add_library(sample_pool, C.LibraryType.PARSE_EVERCODE_TCR)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.PARSE_EVERCODE_TCR)
 
                 if form.workflow.metadata.get("parse_bcr", False):
-                    add_library(sample_pool, C.LibraryType.PARSE_EVERCODE_BCR)  # type: ignore
+                    add_library(sample_pool, C.LibraryType.PARSE_EVERCODE_BCR)
             
             form.workflow.tables["library_table"] = pd.DataFrame(library_table_data)
             return form.workflow.get_next_step(form).make_response()

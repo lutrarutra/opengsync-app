@@ -163,30 +163,6 @@ def bytes_to_human(size: int | None) -> str:
         size /= 1024  #type: ignore
     return f"{size:.2f} PB"
 
-def highlight_py(code: str) -> str:
-    from pygments import highlight
-    from pygments.lexers import PythonLexer
-    from pygments.formatters import HtmlFormatter
-    formatter = HtmlFormatter(style="friendly", noclasses=True)
-    return highlight(code, PythonLexer(), formatter)
-
-def highlight_sh(code: str) -> str:
-    from pygments import highlight
-    from pygments.lexers import BashLexer
-    from pygments.formatters import HtmlFormatter
-    formatter = HtmlFormatter(
-        style="friendly", noclasses=True,
-        prestyles="white-space: pre-wrap; word-break: break-all; word-wrap: break-word; background-color: #e7e7e7; padding: 5px 0; border-radius: 4px;"
-    )
-    return highlight(code, BashLexer(), formatter)
-
-def highlight_r(code: str) -> str:
-    from pygments import highlight
-    from pygments.lexers import RLexer
-    from pygments.formatters import HtmlFormatter
-    formatter = HtmlFormatter(style="friendly", noclasses=True)
-    return highlight(code, RLexer(), formatter)
-
 def replace_substrings(s: str, replacements: dict[str, str]) -> str:
     for old, new in sorted(replacements.items(), key=lambda x: len(x[0]), reverse=True):
         s = s.replace(old, new)
@@ -203,9 +179,6 @@ j2.env.filters["from_timestamp"] = from_timestamp
 j2.env.filters["time_ago"] = time_ago
 j2.env.filters["file_icon"] = file_icon
 j2.env.filters["bytes_to_human"] = bytes_to_human
-j2.env.filters["highlight_py"] = highlight_py
-j2.env.filters["highlight_sh"] = highlight_sh
-j2.env.filters["highlight_r"] = highlight_r
 j2.env.filters["replace_substrings"] = replace_substrings
 j2.env.filters["root_name"] = root_name
 j2.env.filters["shell_quote"] = shell_quote

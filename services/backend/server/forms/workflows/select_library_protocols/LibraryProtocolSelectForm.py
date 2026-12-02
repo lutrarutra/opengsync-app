@@ -67,7 +67,7 @@ class LibraryProtocolSelectForm(SelectLibraryProtocolsWorkflowStep):
         form.lab_prep = lab_prep
         form.library_table = library_table
         form._context["lab_prep"] = lab_prep
-        form.spreadsheet.columns["Library"].set_categories(library_mappings)  # type: ignore
+        form.spreadsheet.columns["Library"].set_categories(library_mappings)
         form.spreadsheet.configure(
             csrf_token=form.csrf_token_value,
             post_url=form.post_url,

@@ -91,12 +91,12 @@ class LanePoolsCombinedAction(HTMXForm):
                 sample_sub.dilution.data = "Orig."
 
             pool = session.get_one(Q.pool.select(id=row.pool_id))
-            df.at[idx, "dilutions"] = [("Orig.", pool.qubit_concentration, pool.molarity, "")]  # type: ignore
+            df.at[idx, "dilutions"] = [("Orig.", pool.qubit_concentration, pool.molarity, "")]
 
             for dilution in pool.dilutions:
                 if prefill:
                     sample_sub.dilution.data = dilution.identifier
-                df.at[idx, "dilutions"].append((dilution.identifier, dilution.qubit_concentration, dilution.molarity(pool), dilution.timestamp_str()))  # type: ignore
+                df.at[idx, "dilutions"].append((dilution.identifier, dilution.qubit_concentration, dilution.molarity(pool), dilution.timestamp_str()))
                 df.at[idx, "qubit_concentration"] = dilution.qubit_concentration
                 df.at[idx, "molarity"] = dilution.molarity(pool)
 

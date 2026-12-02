@@ -2,6 +2,7 @@
 and "Add data" (admins and bioinformaticians), which picks paths from the whole share."""
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -155,7 +156,7 @@ def test_remove_needs_admin_or_bioinformatician(
 
 # Manage data: admins and bioinformaticians tick paths from the whole share to add, untick linked ones to remove
 
-def _save(client: TestClient, owner: Owner, token: str, add: list[str] = (), remove: list[str] = ()):
+def _save(client: TestClient, owner: Owner, token: str, add: Sequence[str] = (), remove: Sequence[str] = ()):
     fields = {f"add-{i}": path for i, path in enumerate(add)} | {f"remove-{i}": path for i, path in enumerate(remove)}
     return post_form(client, f"/htmx/{owner.prefix}/{owner.id}/data_paths", fields, token, htmx=True)
 

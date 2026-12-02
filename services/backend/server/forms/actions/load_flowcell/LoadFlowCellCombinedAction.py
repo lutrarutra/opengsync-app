@@ -121,7 +121,7 @@ class LoadFlowCellCombinedAction(HTMXForm):
                 lane.target_molarity = form.target_molarity.data
                 lane.phi_x = form.phi_x.data
                 if (lane_molarity := lane.original_molarity) is not None and lane.target_molarity is not None and lane.total_volume_ul is not None:
-                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane_molarity  # type: ignore
+                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane_molarity
                 else:
                     loaded = False
                 session.save(lane)

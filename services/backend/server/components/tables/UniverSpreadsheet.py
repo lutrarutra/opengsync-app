@@ -129,7 +129,7 @@ def extract_style(theme_colors: list[str], cell: Cell | MergedCell) -> dict:
 
     # Background color (bg)
     if fill and fill.fill_type and fill.fill_type != "none":
-        pattern_fill: PatternFill = fill  # type: ignore
+        pattern_fill: PatternFill = fill
         if pattern_fill.fgColor.type == "rgb":
             style["bg"] = { "rgb": f"#{argb_hex_to_rgb_hex(pattern_fill.fgColor.rgb)}" }
         elif pattern_fill.fgColor.type == "theme":

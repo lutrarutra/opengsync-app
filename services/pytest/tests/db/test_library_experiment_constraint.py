@@ -9,6 +9,7 @@ libraries in the pool's experiment after they had left the pool.
 """
 import pytest
 import sqlalchemy as sa
+import sqlalchemy.exc
 
 from opengsync_db import SyncSession, models, actions, exceptions, queries as Q, categories as C
 

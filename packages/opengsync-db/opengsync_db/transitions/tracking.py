@@ -21,7 +21,7 @@ import os
 import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Generator
 
 import sqlalchemy as sa
 from loguru import logger
@@ -134,7 +134,7 @@ def run_operation(
     comment: str | None = None,
     reason: str | None = None,
     **reason_ctx: Any,
-) -> Iterator[OperationContext]:
+) -> Generator[OperationContext]:
     """Runs `op`: status changes made inside are recorded under one `operation_run`.
 
     Flushes on enter (pending changes belong to the outer context) and on successful exit

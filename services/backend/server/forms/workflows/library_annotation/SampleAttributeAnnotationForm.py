@@ -117,7 +117,7 @@ class SampleAttributeAnnotationForm(LibraryAnnotationWorkflowStep):
 
             missing_samples = sample_table.loc[~sample_table["sample_name"].isin(df["sample_name"]), "sample_name"].values.tolist()
             if len(missing_samples) > 0:
-                form.spreadsheet.add_general_error(f"Sample(s) not found in the sample table: {', '.join(missing_samples)}")  # type: ignore
+                form.spreadsheet.add_general_error(f"Sample(s) not found in the sample table: {', '.join(missing_samples)}")
 
             for col in df.columns:
                 if col not in form.spreadsheet.columns.keys() and col not in SAMPLE_COLUMNS:

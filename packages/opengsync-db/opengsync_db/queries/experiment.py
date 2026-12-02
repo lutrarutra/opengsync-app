@@ -108,7 +108,7 @@ def where_clauses(
         clauses.append(
             sa.select(1).where(
                 (Library.experiment_id == Experiment.id) &
-                (Library.type.in_(library_types_in))  # type: ignore
+                (Library.type.in_(library_types_in))
             ).correlate_except(Library).exists()
         )
     if project_id is not None:

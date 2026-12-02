@@ -5,13 +5,16 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["packages"]
 
-[tool.pyright]
-extraPaths = [
+[tool.ty.environment]
+python = ".venv"
+extra-paths = [
     "packages/opengsync-db",
     "packages/opengsync-api",
     "services/backend",
 ]
-reportIncompatibleMethodOverride = false
+
+[tool.ty.rules]
+incompatible-method-override = "ignore"
 
 [project]
 name = "opengsync-app"
@@ -40,6 +43,8 @@ dev = [
     "alembic",
     "matplotlib",
     "seaborn",
+    "ty>=1.0.0",
+    "pytest>=9.2.0",
 ]
 
 

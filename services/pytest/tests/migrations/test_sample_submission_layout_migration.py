@@ -6,6 +6,7 @@ must recreate exactly what the models define.
 """
 import pytest
 import sqlalchemy as sa
+import sqlalchemy.exc
 from alembic import command
 
 from .test_checklist_log_migration import engine  # noqa: F401 (fixture)

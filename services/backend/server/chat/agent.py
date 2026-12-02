@@ -83,7 +83,7 @@ what your answer should refer to.
 - `opengsync_db/categories/`: enums, e.g. statuses (`SeqRequestStatus`, `SampleStatus`, `LibraryStatus`, \
 `PoolStatus`, `ExperimentStatus`, ...), library types, user roles
 - `opengsync_db/models/`: database tables and their relationships
-- `opengsync_db/queries/`, `opengsync_db/core/blueprints/`: database queries and access permissions
+- `opengsync_db/queries/`: database queries and access permissions; `opengsync_db/core/actions.py`: multi-step write operations
 - `server/routes/pages/`: full pages (URL → template), `server/routes/htmx/`: interactive actions within pages, \
 `server/routes/api/`: REST API
 - `server/forms/models/`: create/edit forms (e.g. `SeqRequestForm.py`), `server/forms/workflows/`: multi-step \

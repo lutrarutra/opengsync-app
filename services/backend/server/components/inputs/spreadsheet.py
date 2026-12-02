@@ -114,7 +114,7 @@ class SpreadsheetInputField(BaseInputField, Generic[_DataT]):
                 "Spreadsheet has not been validated yet. "
                 "Call validate(raw_data) first."
             )
-        return self._data  # type: ignore
+        return self._data
 
     @data.setter
     def data(self, value: Any) -> None:

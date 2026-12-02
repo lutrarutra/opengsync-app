@@ -68,13 +68,13 @@ def test_separate_lane_molarity(session: SyncSession):
         
         if len(lane.pool_links) == 1:
             assert lane.avg_fragment_size is not None
-            assert lane_row["avg_fragment_size"] == lane.avg_fragment_size  # type: ignore
+            assert lane_row["avg_fragment_size"] == lane.avg_fragment_size
             assert lane.original_qubit_concentration is not None
-            assert lane_row["original_qubit_concentration"] == approx(lane.original_qubit_concentration)  # type: ignore
+            assert lane_row["original_qubit_concentration"] == approx(lane.original_qubit_concentration)
 
             lane_molarity = lane.original_qubit_concentration / (lane.avg_fragment_size * 660) * 1_000_000
-            assert lane_row["lane_molarity"] == approx(lane_molarity)  # type: ignore
-            assert lane_row["molarity"] == approx(lane.molarity)  # type: ignore
+            assert lane_row["lane_molarity"] == approx(lane_molarity)
+            assert lane_row["molarity"] == approx(lane.molarity)
 
 
     for lane in experiment.lanes:
@@ -126,10 +126,10 @@ def test_separate_lane_molarity(session: SyncSession):
         assert lane.sequencing_qubit_concentration is not None
         seq_molarity = lane.sequencing_qubit_concentration / (lane._avg_fragment_size * 660) * 1_000_000
         assert lane.sequencing_molarity == approx(seq_molarity)
-        assert row["lane_molarity"] == approx(lane.lane_molarity)  # type: ignore
-        assert row["sequencing_molarity"] == approx(lane.sequencing_molarity)  # type: ignore
-        assert row["original_molarity"] == approx(lane.original_molarity)  # type: ignore
-        assert row["molarity"] == approx(lane.molarity)  # type: ignore
+        assert row["lane_molarity"] == approx(lane.lane_molarity)
+        assert row["sequencing_molarity"] == approx(lane.sequencing_molarity)
+        assert row["original_molarity"] == approx(lane.original_molarity)
+        assert row["molarity"] == approx(lane.molarity)
 
 # Illumina: nM = ng/µL × 10^6 / (660 g/mol per bp × average size in bp)
 QUBIT, SIZE, DILUTED_QUBIT = 2.0, 400, 0.4

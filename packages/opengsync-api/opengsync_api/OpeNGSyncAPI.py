@@ -119,7 +119,7 @@ class OpeNGSyncAPI:
         rc_results = pd.DataFrame(data["rc_results"])
         rc_results["orientation"] = "rc"
         df = pd.concat([fc_results, rc_results], ignore_index=True).sort_values("hamming").reset_index(drop=True)
-        df["type"] = df["type"].apply(lambda x: categories.BarcodeType.get(x["id"]))  # type: ignore
+        df["type"] = df["type"].apply(lambda x: categories.BarcodeType.get(x["id"]))
         return df
     
     def set_library_lane_reads(self, library_id: int | None, experiment_name: str, lane: int, num_reads: int, qc: dict | None = None):

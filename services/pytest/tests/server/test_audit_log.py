@@ -1,5 +1,6 @@
 import pytest
 import sqlalchemy as sa
+import sqlalchemy.exc
 from fastapi.testclient import TestClient
 from loguru import logger
 

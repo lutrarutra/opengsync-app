@@ -193,7 +193,7 @@ class HTMXForm(ABC):
         """Clone a field instance to avoid shared state between form instances"""
         field_class = field.__class__
         new_field = object.__new__(field_class)
-        new_field.__dict__.update(copy.deepcopy(field.__dict__))  # type: ignore
+        new_field.__dict__.update(copy.deepcopy(field.__dict__))
         new_field._data = field.default
         new_field._validated = False
         new_field._self_validated = False

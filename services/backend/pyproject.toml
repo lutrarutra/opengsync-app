@@ -27,7 +27,6 @@ dependencies = [
     "boto3",
     "httpx",
     "premailer",
-    "pygments",
     "jinja2",
     "proxmoxer",
     "fastapi-cache2",

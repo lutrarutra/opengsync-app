@@ -12,7 +12,7 @@ from .core import lifespan, config, middleware, dependencies, exceptions as exc,
 from . import routes
 
 
-app = FastAPI(lifespan=lifespan.lifespan)  # type: ignore
+app = FastAPI(lifespan=lifespan.lifespan)
 app.exception_handler(Exception)(exc.OpeNGSyncServerException.Handler)
 app.exception_handler(fastapi_exc.RequestValidationError)(exc.request_validation_exception_handler)
 app.exception_handler(sa_exc.DataError)(exc.data_error_handler)
@@ -72,10 +72,8 @@ def dashboard(
     return responses.html_response(template="dashboard-user.html")
     
 
-@app.get("/help")
-def help(
-    current_user: models.User | None = Depends(dependencies.get_user)
-):
+@app.get("/help", dependencies=[Depends(dependencies.get_user)])
+def help():
     # Resolve the (optional) user so the template sees current_user; the page stays public
     return responses.html_response(template="help.html")
 

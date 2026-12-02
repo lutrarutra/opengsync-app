@@ -183,7 +183,7 @@ def export_project_data(
             "Status": [project.status.name],
             "Group": [project.group.name if project.group else "N/A"],
             "Number of Samples": [project.num_samples],
-        }  # type: ignore
+        }
     ).T
 
     samples_df = T.project_samples(
@@ -207,7 +207,7 @@ def export_project_data(
     )
 
     software = pd.DataFrame.from_records(
-        {name: [data] for name, data in (project.software or {}).items()}  # type: ignore
+        {name: [data] for name, data in (project.software or {}).items()}
     ).T
 
     bytes_io = io.BytesIO()

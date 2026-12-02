@@ -32,7 +32,7 @@ class ExtendedEnum(enum.IntEnum):
 
     @classmethod
     def _missing_(cls, value):
-        return cls.as_dict().get(value)  # type: ignore
+        return cls.as_dict().get(value)
     
     def __reduce_ex__(self, protocol):
         return int, (self._value_,)

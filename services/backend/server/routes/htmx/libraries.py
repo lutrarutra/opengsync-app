@@ -1,3 +1,4 @@
+from typing import Any
 
 import pandas as pd
 import sqlalchemy as sa
@@ -94,7 +95,7 @@ class LibraryTable(Table):
             filter=Entity(models.Group, via=_GROUP_PATH, option=query_options.group_option, search=(models.Group.name,)),
         ),
     ]
-    _browse = dict(row_template="components/tables/rows/browse-library.html", dom_id="select-libraries-table", url_state=False)
+    _browse: dict[str, Any] = dict(row_template="components/tables/rows/browse-library.html", dom_id="select-libraries-table", url_state=False)
     variants = {
         "default": Variant(
             ["id", "name", "pool", "type", "status", "seq_request", "index"], "components/tables/rows/library.html",
@@ -391,7 +392,7 @@ def render_library_table_crispr_guides(
     for col in cols:
         if col not in df.columns:
             df[col] = None
-    df: pd.DataFrame = df[cols]  # type: ignore
+    df: pd.DataFrame = df[cols]
 
     columns: list = [
         TextColumn(col, col.replace("_", " ").title(), 200, max_length=1000)

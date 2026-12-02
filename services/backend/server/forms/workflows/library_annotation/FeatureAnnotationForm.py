@@ -187,7 +187,7 @@ class FeatureAnnotationForm(LibraryAnnotationWorkflowStep):
             df["library_name"] = df["sample_name"].map(library_sample_map)
             feature_table = form.get_feature_table(df, kits)
         
-            if (kit_table := form.workflow.tables.get("kit_table")) is None:  # type: ignore
+            if (kit_table := form.workflow.tables.get("kit_table")) is None:
                 kit_table = feature_table.loc[feature_table["kit"].notna(), ["kit", "kit_id"]].drop_duplicates().copy().rename(columns={"kit": "name"})
                 kit_table["type_id"] = C.FeatureType.ANTIBODY.id
                 form.workflow.tables["kit_table"] = kit_table

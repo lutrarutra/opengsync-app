@@ -100,13 +100,13 @@ class DefineMultiplexedSamplesForm(LibraryAnnotationWorkflowStep):
             if df["pool"].isna().all():
                 for i, (idx, row) in enumerate(df.iterrows()):
                     if form.service_type == C.ServiceType.TENX_SC_4_PLEX_FLEX:
-                        df.at[idx, "pool"] = f"flex_pool_{i // 4 + 1}"  # type: ignore
+                        df.at[idx, "pool"] = f"flex_pool_{i // 4 + 1}"
                     elif form.service_type == C.ServiceType.TENX_SC_16_PLEX_FLEX:
-                        df.at[idx, "pool"] = f"flex_pool_{i // 16 + 1}"  # type: ignore
+                        df.at[idx, "pool"] = f"flex_pool_{i // 16 + 1}"
                     elif form.service_type == C.ServiceType.TENX_SC_FLEX_V2:
-                        df.at[idx, "pool"] = f"flex_pool_{i // 384 + 1}"  # type: ignore
+                        df.at[idx, "pool"] = f"flex_pool_{i // 384 + 1}"
                     else:
-                        df.at[idx, "pool"] = f"mux_pool_{i + 1}"  # type: ignore
+                        df.at[idx, "pool"] = f"mux_pool_{i + 1}"
 
                 # A single auto-generated pool doesn't need the "_1" suffix
                 if df["pool"].nunique() == 1:
@@ -120,7 +120,7 @@ class DefineMultiplexedSamplesForm(LibraryAnnotationWorkflowStep):
 
                 duplicate_library = (seq_request_samples["sample_name"] == row["sample_name"]) & (seq_request_samples["library_type"].apply(lambda x: x.abbreviation).isin(selected_library_types))
                 if (duplicate_library).any():
-                    library_type = seq_request_samples.loc[duplicate_library, "library_type"].iloc[0]  # type: ignore
+                    library_type = seq_request_samples.loc[duplicate_library, "library_type"].iloc[0]
                     form.spreadsheet.add_error(idx, SAMPLE_COLUMN, DuplicateCellValue(f"You already have '{library_type.abbreviation}'-library from sample {row['sample_name']} in the request"))
 
                 if not df["pool"].isna().all():

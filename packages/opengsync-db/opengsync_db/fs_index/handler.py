@@ -3,6 +3,7 @@ import sqlite3
 import threading
 
 import sqlalchemy as sa
+import sqlalchemy.exc
 from sqlalchemy import event, orm
 
 from ..core.SyncSession import SyncSession

@@ -96,7 +96,7 @@ class SelectableInputField(BaseInputField, Generic[_DataT]):
         """Set the options for the selectable input field."""
         self.options = options
         if self.default is None:
-            self.options = [("", self.placeholder)] + options  # type: ignore
+            self.options = [("", self.placeholder)] + options
         self._mapping = dict(options)
 
     @property

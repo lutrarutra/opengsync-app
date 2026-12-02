@@ -118,7 +118,7 @@ class FileInputField(BaseInputField, Generic[_DataT]):
         if self._validated:
             if self._data is None:
                 return None  # type: ignore
-            return FileUpload.model_validate(self._data, from_attributes=True)  # type: ignore
+            return FileUpload.model_validate(self._data, from_attributes=True)
         return None  # type: ignore
 
     def validate(self, raw_data: dict[str, Any]) -> bool:
@@ -336,7 +336,7 @@ class SpreadsheetFileField(FileInputField, Generic[_SpreadsheetDataT]):
     @property
     def data(self) -> _SpreadsheetDataT:
         """Validated spreadsheet data as a DataFrame."""
-        return self._spreadsheet.data  # type: ignore
+        return self._spreadsheet.data
 
     @data.setter
     def data(self, value: Any) -> None:

@@ -99,7 +99,7 @@ class EmailInputField(StringInputField[_DataT]):
     ):
         super().__init__(
             label=label,
-            required=required,  # type: ignore
+            required=required,
             placeholder=placeholder,
             description=description,
             default=default,
@@ -132,7 +132,7 @@ class PasswordInputField(StringInputField[_DataT]):
     ):
         super().__init__(
             label=label,
-            required=required,  # type: ignore
+            required=required,
             placeholder=placeholder,
             description=description,
             default=default,
@@ -163,7 +163,7 @@ class TextAreaInputField(StringInputField[_DataT]):
     ):
         super().__init__(
             label=label,
-            required=required,  # type: ignore
+            required=required,
             placeholder=placeholder,
             description=description,
             default=default,
@@ -204,7 +204,7 @@ class PhoneInputField(StringInputField[_DataT]):
     ):
         super().__init__(
             label=label,
-            required=required,  # type: ignore
+            required=required,
             placeholder=placeholder,
             description=description,
             default=default,

@@ -28,7 +28,7 @@ class ExperimentTable(Table):
         orm.selectinload(E.operator),
         orm.selectinload(E.pools),
         orm.selectinload(E.sequencer),
-        orm.with_expression(E._library_types, E.library_types.expression),  # type: ignore
+        orm.with_expression(E._library_types, E.library_types.expression),
     )
     columns = [
         Col("id", "ID", sort=True, search=Exact(E.id), hideable=False, size=1.5),

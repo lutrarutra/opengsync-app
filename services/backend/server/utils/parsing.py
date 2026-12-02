@@ -31,7 +31,7 @@ def check_string(val: str | None, allowed_special_characters: list[str] | tuple[
     Returns:
         str | None: Returns None if the string is valid, otherwise returns an error message.
     """
-    if pd.isna(val):  # type: ignore
+    if pd.isna(val):
         if not required:
             return None
         return "Value is missing."
@@ -56,14 +56,14 @@ def make_filenameable(val, keep: list[str] | tuple[str, ...] = ('-', '.', '_')) 
 def normalize_name(val: str | None) -> str | None:
     """Spaces and dashes become '_' (collapsed); any other character is left for validation to report,
     instead of being dropped silently (``<b>x</b>`` would otherwise turn into ``bxb``)."""
-    if pd.isna(val) or not val:  # type: ignore
+    if pd.isna(val) or not val:
         return None
     val = re.sub(r"[\s-]+", "_", str(val).strip())
     return re.sub(r"_+", "_", val)
 
 
 def make_alpha_numeric(val: str | None, keep: list[str] | tuple[str, ...] = (".", "-", "_"), replace_white_spaces_with: str | None = "_") -> str | None:
-    if pd.isna(val) or not val:  # type: ignore
+    if pd.isna(val) or not val:
         return None
     
     if replace_white_spaces_with is not None:
@@ -78,7 +78,7 @@ def make_alpha_numeric(val: str | None, keep: list[str] | tuple[str, ...] = ("."
 
 
 def parse_float(val: Union[int, float, str, None]) -> float | None:
-    if isinstance(val, int) or isinstance(val, float):  # type: ignore
+    if isinstance(val, int) or isinstance(val, float):
         return float(val)
     if isinstance(val, str):
         try:
@@ -174,7 +174,7 @@ def connect_similar_strings(
     return res
 
 def get_nameid_column(df: pd.DataFrame, name_col: str, id_col: str, sep: str = "@") -> list[str]:
-    return (df[name_col] + sep + df[id_col].astype(str)).tolist()  # type: ignore
+    return (df[name_col] + sep + df[id_col].astype(str)).tolist()
 
 def parse_nameid_column(df: pd.DataFrame, col: str, sep: str = "@") -> list[int | None]:
     return df[col].apply(lambda x: int(x.split(sep)[-1]) if pd.notna(x) else None).tolist()
@@ -257,7 +257,7 @@ def to_json(df: pd.DataFrame) -> str:
 
 
 def is_valid_email(email: str | None) -> bool:
-    if pd.isna(email) or not email:  # type: ignore
+    if pd.isna(email) or not email:
         return False
     # basic check for email validity
     return "@" in email and "." in email.split("@")[-1]

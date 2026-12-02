@@ -23,7 +23,7 @@ class CustomAssayAnnotationForm(LibraryAnnotationWorkflowStep):
         self.sample_pooling_table = workflow.tables["sample_pooling_table"]
         self.sample_pools = self.sample_pooling_table["sample_pool"].unique().tolist()
         self.spreadsheet.configure(csrf_token=self.csrf_token_value, post_url=self.post_url)
-        self.spreadsheet.columns["sample_pool"].set_choices(self.sample_pools)  # type: ignore
+        self.spreadsheet.columns["sample_pool"].set_choices(self.sample_pools)
         self.spreadsheet.set_data(self.sample_pooling_table.drop_duplicates(subset=["sample_pool"]))
         self.mux_type = C.MUXType.get(workflow.metadata["mux_type_id"]) if workflow.metadata.get("mux_type_id") is not None else None
 

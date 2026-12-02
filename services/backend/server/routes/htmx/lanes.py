@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import orm
 
@@ -33,7 +35,7 @@ class LaneTable(Table):
         Col("library_volume", "Library Volume", size=2),
         Col("total_volume", "Total Volume", size=2),
     ]
-    _browse = dict(row_template="components/tables/rows/browse-lane.html", dom_id="select-lanes-table", url_state=False)
+    _browse: dict[str, Any] = dict(row_template="components/tables/rows/browse-lane.html", dom_id="select-lanes-table", url_state=False)
     variants = {
         "default": Variant(
             ["id", "lane", "num_pools", "qubit_concentration", "avg_fragment_size", "molarity", "library_volume", "total_volume"],

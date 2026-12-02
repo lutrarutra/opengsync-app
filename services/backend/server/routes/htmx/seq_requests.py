@@ -311,7 +311,7 @@ def export_seq_request(
     if seq_request.billing_code is not None:
         metadata["Billing Code"] = [seq_request.billing_code]
 
-    metadata_df = pd.DataFrame.from_records(metadata).T  # type: ignore
+    metadata_df = pd.DataFrame.from_records(metadata).T
 
     libraries_df = T.seq_request_libraries(
         session.get_pandas(

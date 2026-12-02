@@ -215,9 +215,9 @@ class BillingAction(HTMXForm):
                 ])
                 experiments_df.loc[experiments_df["experiment_name"] == experiment.name, "loaded_m_reads"] = str(experiment_loaded_reads)
                 if experiment_loaded_reads > experiment.workflow.flow_cell_type.max_m_reads:
-                    pools_df.loc[pools_df["experiment_name"] == experiment.name, "info"] += "⚠️ Total loaded reads for experiment exceeds flow cell capacity "  # type: ignore
+                    pools_df.loc[pools_df["experiment_name"] == experiment.name, "info"] += "⚠️ Total loaded reads for experiment exceeds flow cell capacity "
                 elif experiment_loaded_reads < experiment.workflow.flow_cell_type.max_m_reads:
-                    pools_df.loc[pools_df["experiment_name"] == experiment.name, "info"] += "⚠️ Total loaded reads for experiment is below flow cell capacity "  # type: ignore
+                    pools_df.loc[pools_df["experiment_name"] == experiment.name, "info"] += "⚠️ Total loaded reads for experiment is below flow cell capacity "
 
             pools_df["info"] = pools_df["info"].str.strip()
             file_name = f"billing_{config.settings.now().strftime('%Y%m%d')}.xlsx"

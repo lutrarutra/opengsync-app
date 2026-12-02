@@ -2,6 +2,7 @@ import string
 from dataclasses import dataclass
 from typing import Optional, Literal, Sequence
 import sqlalchemy as sa
+import sqlalchemy.orm
 from sqlalchemy.orm import Session
 
 from .. import models, exceptions, categories as C, queries as Q, utc_now

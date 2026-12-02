@@ -247,7 +247,7 @@ def load_share_token(
 def __get_cached_user(key: str, r: rds.RedisClient) -> models.User | None:
     if (cached_user_str := r.get(key)) is None:
         return None
-    user_data = json.loads(cached_user_str)  # type: ignore
+    user_data = json.loads(cached_user_str)
     if "pw_set_datetime" not in user_data:
         return None
     pw_set_datetime = user_data["pw_set_datetime"]
@@ -298,7 +298,7 @@ def _resolve_user_id_by_api_token(
     cache_key = f"api_token:{token_hash}"
 
     if (cached_user_id := r.get(cache_key)) is not None:
-        user_id = int(_decode_redis_value(cached_user_id))  # type: ignore
+        user_id = int(_decode_redis_value(cached_user_id))
         if session.exists(Q.user.select(id=user_id, role=C.UserRole.DEACTIVATED)):
             raise exc.UserAccountSuspendedException()
         return user_id
@@ -511,7 +511,7 @@ def project_permissions(
 ):
     cache_key = f"access:project:{project_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.project.permissions(project_id=project_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this project.")
@@ -529,7 +529,7 @@ def seq_request_permissions(
 ):
     cache_key = f"access:seq_request:{seq_request_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.seq_request.permissions(seq_request_id=seq_request_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this sequencing request.")
@@ -547,7 +547,7 @@ def sample_permissions(
 ):
     cache_key = f"access:sample:{sample_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.sample.permissions(sample_id=sample_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this sample.")
@@ -565,7 +565,7 @@ def library_permissions(
 ):
     cache_key = f"access:library:{library_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.library.permissions(library_id=library_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this library.")
@@ -583,7 +583,7 @@ def pool_permissions(
 ):
     cache_key = f"access:pool:{pool_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.pool.permissions(pool_id=pool_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this pool.")
@@ -601,7 +601,7 @@ def media_file_permissions(
 ):
     cache_key = f"access:media_file:{media_file_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.media_file.permissions(media_file_id=media_file_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this media file.")
@@ -619,7 +619,7 @@ def user_permissions(
 ):
     cache_key = f"access:user:{user_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.user.permissions(user_id=user_id, viewer_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this user.")
@@ -637,7 +637,7 @@ def group_permissions(
 ):
     cache_key = f"access:group:{group_id}:user:{viewer_id}"
     if (cached_access := r.get(cache_key)) is not None:
-        return C.AccessLevel(int(cached_access))  #type: ignore
+        return C.AccessLevel(int(cached_access))
     try:
         if (access_level := session.get_access_level(Q.group.permissions(group_id=group_id, user_id=viewer_id))) < C.AccessLevel.READ:
             raise exc.NoPermissionsException("You do not have permission to access this group.")

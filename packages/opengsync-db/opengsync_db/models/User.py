@@ -72,7 +72,7 @@ class UserMixin:
 
 
 class User(Base, UserMixin):
-    __tablename__ = "lims_user"     # type: ignore
+    __tablename__ = "lims_user"
 
     id: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
     first_name: Mapped[str] = mapped_column(sa.String(64), nullable=False)

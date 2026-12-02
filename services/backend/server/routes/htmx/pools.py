@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import orm
 
@@ -62,7 +64,7 @@ class PoolTable(Table):
             ),
         ),
     ]
-    _browse = dict(row_template="components/tables/rows/browse-pool.html", dom_id="select-pools-table", url_state=False)
+    _browse: dict[str, Any] = dict(row_template="components/tables/rows/browse-pool.html", dom_id="select-pools-table", url_state=False)
     variants = {
         "default": Variant(
             ["id", "name", "library_types", "status", "type", "owner", "num_libraries"], "components/tables/rows/pool.html",

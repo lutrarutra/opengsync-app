@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import orm
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
@@ -71,7 +73,7 @@ class SampleTable(Table):
             ),
         ),
     ]
-    _browse = dict(row_template="components/tables/rows/browse-sample.html", dom_id="select-samples-table", url_state=False)
+    _browse: dict[str, Any] = dict(row_template="components/tables/rows/browse-sample.html", dom_id="select-samples-table", url_state=False)
     variants = {
         "default": Variant(
             ["id", "name", "status", "owner", "num_libraries"], "components/tables/rows/sample.html", dom_id="sample-table",

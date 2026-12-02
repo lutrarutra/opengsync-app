@@ -1,5 +1,6 @@
 import pytest
 import sqlalchemy as sa
+import sqlalchemy.event
 
 from opengsync_db import SyncSession
 from opengsync_db.categories import (

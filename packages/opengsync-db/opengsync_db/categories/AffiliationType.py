@@ -19,7 +19,7 @@ class AffiliationType(ExtendedEnum):
 
     @classmethod
     def as_selectable_no_owner(cls) -> list[tuple[int, str]]:
-        return [(e.id, e.display_name) for e in AffiliationType.as_list() if e != AffiliationType.OWNER]  # type: ignore
+        return [(e.id, e.display_name) for e in AffiliationType.as_list() if e != AffiliationType.OWNER]
 
     @property
     def select_name(self) -> str:

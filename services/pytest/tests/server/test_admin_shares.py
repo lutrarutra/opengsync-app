@@ -1,5 +1,6 @@
 """Admin shares page: every share link with its paths, sizes from the fs-index, expiring and editing paths."""
 from datetime import datetime, timedelta, timezone
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -71,7 +72,7 @@ def _row(html: str, share_token: models.ShareToken) -> str:
     return html[start:html.index("</tr>", start)]
 
 
-def _save(client: TestClient, share_token: models.ShareToken, token: str, add: list[str] = (), remove: list[str] = ()):
+def _save(client: TestClient, share_token: models.ShareToken, token: str, add: Sequence[str] = (), remove: Sequence[str] = ()):
     fields = {f"add-{i}": p for i, p in enumerate(add)} | {f"remove-{i}": p for i, p in enumerate(remove)}
     return post_form(client, f"/htmx/admin/share-tokens/{share_token.uuid}/paths", fields, token, htmx=True)
 

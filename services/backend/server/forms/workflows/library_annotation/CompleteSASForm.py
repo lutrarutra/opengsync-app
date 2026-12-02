@@ -67,13 +67,13 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
 
         self.library_table["genome_id"] = C.GenomeRef.CUSTOM.id
         for idx, row in parsing.safe_iter(self.library_table, LibraryTableRow):
-            sample_names = self.sample_pooling_table[self.sample_pooling_table["library_name"] == row.library_name]["sample_name"].unique()  # type: ignore
-            sample_genome_ids = self.sample_table[self.sample_table["sample_name"].isin(sample_names)]["genome_id"].unique()  # type: ignore
+            sample_names = self.sample_pooling_table[self.sample_pooling_table["library_name"] == row.library_name]["sample_name"].unique()
+            sample_genome_ids = self.sample_table[self.sample_table["sample_name"].isin(sample_names)]["genome_id"].unique()
             if len(sample_genome_ids) > 1:
                 logger.warning(f"{self.workflow.uuid}: Multiple genome references found for library {row.library_name}: {sample_genome_ids}. Setting to CUSTOM.")
                 continue
             elif len(sample_genome_ids) == 1:
-                self.library_table.at[idx, "genome_id"] = sample_genome_ids[0]  # type: ignore
+                self.library_table.at[idx, "genome_id"] = sample_genome_ids[0]
             else:
                 logger.error(f"{self.workflow.uuid}: No genome reference found for library {row.library_name}.")
                 raise exc.OpeNGSyncServerException(f"No genome reference found for library {row.library_name}.")
@@ -96,7 +96,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                 logger.error(f"{self.workflow.uuid}: Library properties table not found for visium samples.")
                 raise exc.BadRequestException(msf_helpers.EXPIRED)
             
-            spatial_libraries = self.library_table[self.library_table["library_type_id"].isin(spatial_library_type_ids)]["library_name"].values  # type: ignore
+            spatial_libraries = self.library_table[self.library_table["library_type_id"].isin(spatial_library_type_ids)]["library_name"].values
             self._context["spatial_table"] = self.library_properties_table[self.library_properties_table["library_name"].isin(spatial_libraries)]
         else:
             self._context["spatial_table"] = None
@@ -361,7 +361,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                         if form.pool_table is None:
                             logger.error(f"{form.workflow.uuid}: Pool table not found.")
                             raise exc.BadRequestException(msf_helpers.EXPIRED)
-                        pool_id = int(form.pool_table[form.pool_table["pool_label"] == row.pool]["pool_id"].values[0])  # type: ignore
+                        pool_id = int(form.pool_table[form.pool_table["pool_label"] == row.pool]["pool_id"].values[0])
                     else:
                         pool_id = None
 
@@ -392,15 +392,15 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                             logger.error(f"{form.workflow.uuid}: Barcode table not found.")
                             raise exc.BadRequestException(msf_helpers.EXPIRED)
 
-                        library_barcodes: pd.DataFrame = form.barcode_table[form.barcode_table["library_name"] == row.library_name]  # type: ignore
+                        library_barcodes: pd.DataFrame = form.barcode_table[form.barcode_table["library_name"] == row.library_name]
                         if library.type == C.LibraryType.TENX_SC_ATAC:
                             if len(library_barcodes) != 4:
                                 logger.warning(f"{form.workflow.uuid}: Expected 4 barcodes (i7) for TENX_SC_ATAC library, found {len(library_barcodes)}.")
                             index_type = C.IndexType.TENX_ATAC_INDEX
                         else:
-                            if library_barcodes["sequence_i5"].isna().all():  # type: ignore
+                            if library_barcodes["sequence_i5"].isna().all():
                                 index_type = C.IndexType.SINGLE_INDEX_I7
-                            elif library_barcodes["sequence_i5"].isna().any():  # type: ignore
+                            elif library_barcodes["sequence_i5"].isna().any():
                                 logger.warning(f"{form.workflow.uuid}: Mixed index types found for library {row.library_name}.")
                                 index_type = C.IndexType.DUAL_INDEX
                             else:
@@ -433,7 +433,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                                 orientation=orientation,
                             )
 
-                    sample_pool_table: pd.DataFrame = form.sample_pooling_table[form.sample_pooling_table["library_name"] == row.library_name]  # type: ignore
+                    sample_pool_table: pd.DataFrame = form.sample_pooling_table[form.sample_pooling_table["library_name"] == row.library_name]
                     for _, pooling_row in parsing.safe_iter(sample_pool_table, SamplePoolingTableRow):
                         if pooling_row.mux_type_id == C.MUXType.TENX_FLEX_PROBE.id:
                             if form.submission_type in [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES] and pooling_row.mux_barcode is None:
@@ -471,7 +471,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                         else:
                             mux = None
                     
-                        sample_ids = form.sample_table[form.sample_table["sample_name"] == pooling_row.sample_name]["sample_id"].values  # type: ignore
+                        sample_ids = form.sample_table[form.sample_table["sample_name"] == pooling_row.sample_name]["sample_id"].values
                         if len(sample_ids) != 1:
                             logger.error(f"{form.workflow.uuid}: Expected exactly one sample for name {pooling_row.sample_name}, found {len(sample_ids)}.")
                             logger.error(form.library_table)
@@ -483,7 +483,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                 form.library_table["library_id"] = form.library_table["library_id"].astype(int)
 
                 if form.feature_table is not None:
-                    custom_features: pd.DataFrame = form.feature_table[form.feature_table["feature_id"].isna()]  # type: ignore
+                    custom_features: pd.DataFrame = form.feature_table[form.feature_table["feature_id"].isna()]
 
                     class FeatureGroup(BaseModel):
                         identifier: str | None
@@ -512,7 +512,7 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                             (form.feature_table["library_name"] == library_row.library_name) |
                             form.feature_table["library_name"].isna()
                         )
-                        if len(ids := form.feature_table[mask]["feature_id"].values.tolist()) > 0:  # type: ignore
+                        if len(ids := form.feature_table[mask]["feature_id"].values.tolist()) > 0:
                             for feature_id in ids:
                                 session.save(models.links.LibraryFeatureLink(
                                     library_id=library_row._raw_["library_id"],
