@@ -138,6 +138,8 @@ class BrowserPath:
     size: int | None = None
     mtime: float | None = None
     exists: bool = True
+    # shown instead of the name: a Data tab row that stands for several folders, e.g. "run/libraries/req_1"
+    label: str | None = None
 
 
 class FileBrowser:

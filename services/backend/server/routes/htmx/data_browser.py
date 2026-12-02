@@ -229,7 +229,7 @@ def data_browser_router(scope: DataScope) -> APIRouter:
         session: SyncSession = Depends(dependencies.db_session),
         redis: rds.RedisClient = Depends(dependencies.redis),
     ):
-        """Browse the data paths. The top level lists the data paths themselves."""
+        """Browse the data paths. The top level lists the data paths themselves, grouped by the folders they share."""
         if sort_order is None:
             sort_order = "asc" if sort_by == "name" else "desc"
 
@@ -248,9 +248,11 @@ def data_browser_router(scope: DataScope) -> APIRouter:
             fs_index.touch(redis, current_path)
 
         limit: int | None = DATA_BROWSER_PAGE_LIMIT
-        if is_root_listing := not current_path.parts:
+        is_root_listing = not current_path.parts
+        # the top level and the folders above the data paths list the data paths grouped by their common folders
+        if is_root_listing or browser.is_above_shared(current_path):
             limit = None
-            paths = browser.list_roots(sort_by=sort_by, sort_order=sort_order)
+            paths = browser.list_roots(current_path, sort_by=sort_by, sort_order=sort_order)
         else:
             paths = browser.list_contents(
                 current_path,

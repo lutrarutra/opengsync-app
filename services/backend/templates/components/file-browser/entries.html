@@ -61,7 +61,7 @@
 {% set is_directory = browser_path.is_dir if browser_path.is_dir is not none else browser_path.path.is_dir() %}
 {% set entry_size = browser_path.size if browser_path.size is not none else browser_path.path.stat().st_size %}
 {% set entry_mtime = browser_path.mtime if browser_path.mtime is not none else browser_path.path.stat().st_mtime %}
-{% set entry_name = relative_path if is_root_listing else browser_path.path.name %}
+{% set entry_name = browser_path.label or (relative_path if is_root_listing else browser_path.path.name) %}
 {% set is_data_path = highlight_data_paths and browser_path.data_paths %}
 {% set is_share_root = browser_path.rel_path.parts | length < 2 %}
 {% set is_linked_file = file_route and (servable_extensions is none or browser_path.path.suffix | lower in servable_extensions) %}

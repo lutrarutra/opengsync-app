@@ -129,51 +129,105 @@ class SharedFileBrowser:
             for path, path_stat in paths_with_stats
         ]
 
+    def is_above_shared(self, subpath: Path) -> bool:
+        """Whether `subpath` is a folder above some shared path and inside none: `list_roots` lists it."""
+        full_path = self.root_dir / subpath
+        if any(full_path.is_relative_to(shared_path) for shared_path in self.shared_paths):
+            return False
+        return any(shared_path.is_relative_to(full_path) for shared_path in self.shared_paths)
+
     def list_roots(
         self,
+        subpath: Path = Path(),
         sort_by: Literal["name", "size", "mtime"] = "name",
         sort_order: Literal["asc", "desc"] = "asc",
     ) -> list[BrowserPath]:
-        """The shared paths themselves, for a top level that skips the directories above them.
+        """The shared paths below `subpath` (the top level, or a folder `is_above_shared`), grouped by their folders.
 
+        Where shared paths branch, their common folder is one row, listed with `list_roots` again when opened. A chain
+        of folders down to a single shared path collapses into a row for that path, labelled with the whole chain
+        ("run/libraries/req_1"), so only the shared paths themselves are data path rows.
         Paths missing from storage are listed last with `exists=False`, so an unmounted share doesn't look like no data.
         """
-        cached = share_fs_cache.get_roots(self.redis, self.cache_key, sort_by=sort_by, sort_order=sort_order)
+        cached = share_fs_cache.get_roots(
+            self.redis, self.cache_key, subpath=subpath.as_posix(), sort_by=sort_by, sort_order=sort_order,
+        )
         if cached is not None:
             try:
                 return self._paths_from_cache(cached)
             except (KeyError, TypeError, ValueError):
                 pass
 
-        paths_with_stats: list[tuple[Path, os.stat_result]] = []
-        missing: list[BrowserPath] = []
+        base = self.root_dir / subpath
+        # shared paths are free of nesting (for_data_paths, filter_subpaths), so one ends every chain it is on
+        below: dict[str, list[tuple[str, ...]]] = {}
         for shared_path in self.shared_paths:
+            if shared_path == base or not shared_path.is_relative_to(base):
+                continue
             if self._is_junk(shared_path) or not self._is_safe(shared_path):
                 continue
-            try:
-                paths_with_stats.append((shared_path, shared_path.stat()))
-            except OSError:
-                missing.append(BrowserPath(
-                    path=shared_path,
-                    rel_path=shared_path.relative_to(self.root_dir),
-                    data_paths=[],
-                    is_dir=False,
-                    size=0,
-                    mtime=0,
-                    exists=False,
-                ))
+            parts = shared_path.relative_to(base).parts
+            below.setdefault(parts[0], []).append(parts)
 
-        result = self._to_browser_paths(self._sorted_with_stats(paths_with_stats, sort_by, sort_order))
+        rows: list[tuple[Path, str, os.stat_result]] = []
+        missing: list[BrowserPath] = []
+
+        def add_missing(parts: tuple[str, ...]) -> None:
+            path = base.joinpath(*parts)
+            missing.append(BrowserPath(
+                path=path,
+                rel_path=path.relative_to(self.root_dir),
+                data_paths=[],
+                is_dir=False,
+                size=0,
+                mtime=0,
+                exists=False,
+                label="/".join(parts),
+            ))
+
+        for first, members in below.items():
+            node: tuple[str, ...] = (first,)
+            while node not in members and len(next_parts := {parts[len(node)] for parts in members}) == 1:
+                node = (*node, next_parts.pop())
+            path = base.joinpath(*node)
+            try:
+                rows.append((path, "/".join(node), path.stat()))
+            except OSError:
+                # a missing common folder: list the shared paths it held, not one row hiding them
+                for parts in members:
+                    add_missing(parts)
+
+        def sort_key(row: tuple[Path, str, os.stat_result]):
+            _, label, path_stat = row
+            if sort_by == "size":
+                return path_stat.st_size
+            if sort_by == "mtime":
+                return path_stat.st_mtime
+            return label.casefold()
+
+        result = [
+            BrowserPath(
+                path=path,
+                rel_path=path.relative_to(self.root_dir),
+                data_paths=[],
+                is_dir=stat_module.S_ISDIR(path_stat.st_mode),
+                size=path_stat.st_size,
+                mtime=path_stat.st_mtime,
+                label=label,
+            )
+            for path, label, path_stat in sorted(rows, key=sort_key, reverse=sort_order == "desc")
+        ]
         # no size or mtime to sort by, so missing paths follow the name direction
         result.extend(sorted(
             missing,
-            key=lambda path: path.rel_path.as_posix().casefold(),
+            key=lambda path: (path.label or "").casefold(),
             reverse=sort_by == "name" and sort_order == "desc",
         ))
         share_fs_cache.set_roots(
             self.redis,
             self.cache_key,
             [self._path_to_cache(path) for path in result],
+            subpath=subpath.as_posix(),
             sort_by=sort_by,
             sort_order=sort_order,
         )
@@ -248,6 +302,7 @@ class SharedFileBrowser:
             "size": path.size,
             "mtime": path.mtime,
             "exists": path.exists,
+            "label": path.label,
         }
 
     def _paths_from_cache(self, paths: list[dict[str, Any]]) -> list[BrowserPath]:
@@ -262,6 +317,7 @@ class SharedFileBrowser:
                 size=item["size"],
                 mtime=item["mtime"],
                 exists=item.get("exists", True),
+                label=item.get("label"),
             ))
         return result
 

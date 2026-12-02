@@ -97,6 +97,37 @@ def test_browses_only_its_data_paths(client: TestClient, owner: Owner, insider_t
     assert "private.pdf" not in outside.text
 
 
+def test_groups_data_paths_by_their_common_folder(
+    client: TestClient, session: SyncSession, owner: Owner, share: Path, insider_token: str,
+):
+    """Data paths sharing a folder are listed under it, a chain down to one data path is one row, and only the data
+    paths themselves are highlighted, not the folder they share."""
+    target = {owner.entity: session.get_one(getattr(Q, owner.entity).select(id=owner.id))}
+    for run in ("run2", "run3"):
+        (share / "runs" / run / "libraries" / "req_1").mkdir(parents=True)
+        session.save(Q.data_path.create(
+            path=f"runs/{run}/libraries/req_1", type=C.DataPathType.DIRECTORY, **target,
+        ), flush=True)
+    (share / "runs" / "unlinked").mkdir()
+    session.commit()
+
+    root = get(client, _browse(owner), insider_token)
+    assert root.status_code == 200
+    assert 'title="runs/"' in root.text
+    assert "browser-data-path" not in root.text
+
+    grouped = get(client, _browse(owner, "runs"), insider_token)
+    assert grouped.status_code == 200
+    for label in ("run1/", "run2/libraries/req_1/", "run3/libraries/req_1/"):
+        assert f'title="{label}"' in grouped.text
+    assert grouped.text.count("browser-data-path") == 3
+    assert "unlinked" not in grouped.text
+
+    # inside a data path the listing is the folder itself again
+    inside = get(client, _browse(owner, "runs/run1"), insider_token)
+    assert "multiqc_report.html" in inside.text
+
+
 def test_serves_viewable_files_only(client: TestClient, owner: Owner, insider_token: str):
     files = f"/htmx/{owner.prefix}/{owner.id}/files"
     assert get(client, f"{files}/runs/run1/img/plot.png", insider_token).status_code == 200

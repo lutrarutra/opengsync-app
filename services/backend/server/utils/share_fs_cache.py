@@ -134,10 +134,11 @@ def get_roots(
     redis: RedisClient | None,
     token: str,
     *,
+    subpath: str,
     sort_by: str,
     sort_order: str,
 ) -> list[dict[str, Any]] | None:
-    return _get(redis, _cache_key(token, "roots", sort_by=sort_by, sort_order=sort_order))
+    return _get(redis, _cache_key(token, "roots", subpath=subpath, sort_by=sort_by, sort_order=sort_order))
 
 
 def set_roots(
@@ -145,10 +146,11 @@ def set_roots(
     token: str,
     value: list[dict[str, Any]],
     *,
+    subpath: str,
     sort_by: str,
     sort_order: str,
 ) -> None:
-    _set(redis, _cache_key(token, "roots", sort_by=sort_by, sort_order=sort_order), value, LISTING_TTL)
+    _set(redis, _cache_key(token, "roots", subpath=subpath, sort_by=sort_by, sort_order=sort_order), value, LISTING_TTL)
 
 
 def get_file(redis: RedisClient | None, token: str, *, subpath: str) -> dict[str, Any] | None:
