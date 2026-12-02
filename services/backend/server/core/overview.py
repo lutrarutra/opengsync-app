@@ -65,7 +65,7 @@ def tone(kind: str, status: ExtendedEnum) -> str:
 def reads(n: float | None) -> str | None:
     if n is None:
         return None
-    for limit, unit in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
+    for limit, unit in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
         if n >= limit:
             return f"{n / limit:.1f} {unit}"
     return f"{n:.0f}"

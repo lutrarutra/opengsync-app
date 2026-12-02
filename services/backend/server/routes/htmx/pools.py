@@ -82,6 +82,8 @@ class PoolTable(Table):
             ["id", "name", "lanes", "library_types", "status", "reads", "molarity", "num_libraries"],
             "components/tables/rows/experiment-pool.html", dom_id="experiment-pool-table", actions=True,
             prelude="components/tables/rows/experiment-pool-prelude.html",
+            # lanes: 8 buttons × 30px + padding; library types / status / # libraries shrink to their header width
+            sizes={"name": 6, "lanes": 5.5, "library_types": 2.5, "status": 2, "reads": 2.5, "num_libraries": 1},
         ),
         "browse": Variant(["id", "name", "library_types", "status", "num_libraries"], **_browse),
         "browse-qubit-measure": Variant(["id", "name", "library_types", "status", "qubit_concentration", "num_libraries"], **_browse),
