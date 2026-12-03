@@ -5,199 +5,108 @@
 {% extends "base.html" %}
 {% set active_page = "dashboard-page" %}
 {% block content %}
+{% macro dash_panel(id, title, icon, href=none, count=false) %}
+<section class="dash-panel" data-panel="{{ id }}" data-title="{{ title }}" data-icon="{{ icon }}"{% if href %} data-href="{{ href }}"{% endif %}{% if count %} data-count-id="dash-count-{{ id }}"{% endif %} role="tabpanel">
+    {{ caller() }}
+</section>
+{% endmacro %}
 <div class="page-content dash-container">
-    <div class="dash">
-        <div class="dash-left">
-            <div class="dash-top dash-component-container">
-                <div class="dash-component-header">
-                    <div class="dash-component-title-container">
-                        <h4><a class="dash-title-link" href="{{ url_for('seq_requests_page') }}">Recent Sequencing Requests<span id="dash-count-seq-requests"></span><i class="bi bi-chevron-right"></i></a></h4>
-                    </div>
-                </div>
-                <div class="dash-component-content">
-                    <div class="banner-container" hx-get="{{ url_for('render_seq_request_feed') }}" hx-trigger="load once">
-                        {{ spinner() }}
-                    </div>
-                </div>
-            </div>
-            <div class="dash-bottom dash-component-container">
-                <div class="dash-component-header">
-                    <div class="dash-component-title-container">
-                        <h4><a class="dash-title-link" href="{{ url_for('experiments_page') }}">Recent Experiments<span id="dash-count-experiments"></span><i class="bi bi-chevron-right"></i></a></h4>
-                    </div>
-                </div>
-                <div class="dash-component-content">
-                    <div class="banner-container" hx-get="{{ url_for('render_experiment_feed') }}" hx-trigger="load once">
-                        {{ spinner() }}
-                    </div>
-                </div>
-            </div>
+    {# every panel is rendered once into this store; js/dashboard-layout.js moves them into the user's layout #}
+    <div id="dash-panel-store" hidden>
+        {% call dash_panel("seq-requests", "Requests", "bi-inbox", url_for("seq_requests_page"), count=true) %}
+        <div class="banner-container" hx-get="{{ url_for('render_seq_request_feed') }}" hx-trigger="load once">
+            {{ spinner() }}
         </div>
-        <div class="dash-right">
-            <div class="dash-top dash-component-container">
-                <div class="dash-component-header">
-                    <ul class="nav nav-tabs" role="tablist" style="height: 42px;">
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link active" data-bs-toggle="tab"
-                            data-bs-target="#tab-projects" type="button" role="tab"
-                            aria-controls="tab-projects" aria-selected="false">
-                            Projects<span id="dash-count-projects"></span></button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" data-bs-toggle="tab"
-                            data-bs-target="#tab-pools" type="button" role="tab"
-                            aria-controls="tab-pools" aria-selected="true">
-                            Pools<span id="dash-count-pools"></span></button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" data-bs-toggle="tab"
-                            data-bs-target="#tab-todo-libraries" type="button" role="tab"
-                            aria-controls="tab-todo-libraries" aria-selected="false">
-                            Preps<span id="dash-count-preps"></span></button>
-                        </li>
-                    </ul>
-                </div>
-                <div class="tab-content dash-component-content">
-                    <div class="tab-pane fade show active" id="tab-projects" role="tabpanel" tabindex="0">
-                        <div class="banner-container" hx-get="{{ url_for('render_project_feed') }}" hx-trigger="load once">
-                            {{ spinner() }}
-                        </div>
-                    </div>
-                    <div class="tab-pane fade" id="tab-pools" role="tabpanel" tabindex="1">
-                        <div class="banner-container" hx-get="{{ url_for('render_pool_feed') }}" hx-trigger="load once">
-                            {{ spinner() }}
-                        </div>
-                    </div>
-                    <div class="tab-pane fade" id="tab-todo-libraries" role="tabpanel" tabindex="2">
-                        <div class="banner-container" hx-get="{{ url_for('render_prep_feed') }}" hx-trigger="load once">
-                            {{ spinner() }}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="dash-bottom dash-component-container">
-                <div class="dash-component-header">
-                    <ul class="nav nav-tabs" role="tablist" style="height: 42px;">
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link active" data-bs-toggle="tab"
-                            data-bs-target="#tab-calendar" type="button" role="tab"
-                            aria-controls="tab-calendar" aria-selected="true">
-                            Calendar</button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" data-bs-toggle="tab"
-                            data-bs-target="#tab-workflows" type="button" role="tab"
-                            aria-controls="tab-workflows" aria-selected="false">
-                            Workflows</button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" data-bs-toggle="tab"
-                            data-bs-target="#tab-system" type="button" role="tab"
-                            aria-controls="tab-system" aria-selected="false">
-                            System</button>
-                        </li>
-                    </ul>
-                </div>
-                <div class="tab-content dash-component-content">
-                    <div class="tab-pane fade show active" id="tab-calendar" role="tabpanel" tabindex="0">
-                        <div hx-get="{{ url_for('events_week') }}" hx-trigger="intersect once" hx-swap="outerHTML">
-                            {{ spinner() }}
-                        </div>
-                    </div>
-                    <div class="tab-pane fade" id="tab-workflows" role="tabpanel" tabindex="1">
-                        {% include "components/workflow-container.html"%}
-                    </div>
-                    <div class="tab-pane fade p-2 d-flex flex-column gap-3" id="tab-system" role="tabpanel" tabindex="2">
-                        <section class="status-card" aria-label="Storage">
-                            <header class="status-card-header">
-                                <span class="status-card-title"><i class="bi bi-hdd-network" aria-hidden="true"></i> Storage</span>
-                            </header>
-                            <div class="status-tiles">
-                                <div class="status-tile">
-                                    <div class="status-tile-label">Cluster storage</div>
-                                    <div class="status-tile-value">
-                                        <span class="status-pill is-off" id="mount-status-badge">Checking…</span>
-                                    </div>
-                                    <div class="status-tile-sub" id="mount-status-details">Share mounts from the cluster</div>
-                                </div>
-                                <div class="status-tile">
-                                    <div class="status-tile-label">Server storage</div>
-                                    <div class="status-tile-value" id="storage-usage-badge">…</div>
-                                    <div class="status-bar" aria-hidden="true"><span id="storage-usage-bar" style="width: 0%"></span></div>
-                                    <div class="status-tile-sub" id="storage-usage-details"></div>
-                                </div>
-                            </div>
-                        </section>
-                        {% if fs_index_enabled is defined and fs_index_enabled %}
-                        <div hx-get="{{ url_for('fs_index_status') }}" hx-trigger="intersect once" hx-swap="outerHTML">
-                            {{ spinner() }}
-                        </div>
-                        {% endif %}
-                        <section class="status-card" aria-label="Versions">
-                            <header class="status-card-header">
-                                <span class="status-card-title"><i class="bi bi-box-seam" aria-hidden="true"></i> Versions</span>
-                            </header>
-                            <div class="status-tiles is-compact">
-                                {% for label, version in [("App", app_version), ("API", api_version), ("Database", db_version)] %}
-                                <div class="status-tile">
-                                    <div class="status-tile-label">{{ label }}</div>
-                                    <div class="status-tile-value"><code>{{ version }}</code></div>
-                                </div>
-                                {% endfor %}
-                            </div>
-                        </section>
-                    </div>
-                </div>
-            </div>
+        {% endcall %}
+        {% call dash_panel("experiments", "Experiments", "bi-hdd-rack", url_for("experiments_page"), count=true) %}
+        <div class="banner-container" hx-get="{{ url_for('render_experiment_feed') }}" hx-trigger="load once">
+            {{ spinner() }}
         </div>
+        {% endcall %}
+        {% call dash_panel("projects", "Projects", "bi-folder", url_for("projects_page"), count=true) %}
+        <div class="banner-container" hx-get="{{ url_for('render_project_feed') }}" hx-trigger="load once">
+            {{ spinner() }}
+        </div>
+        {% endcall %}
+        {% call dash_panel("pools", "Pools", "bi-droplet", url_for("pools_page"), count=true) %}
+        <div class="banner-container" hx-get="{{ url_for('render_pool_feed') }}" hx-trigger="load once">
+            {{ spinner() }}
+        </div>
+        {% endcall %}
+        {% call dash_panel("preps", "Preps", "bi-eyedropper", url_for("lab_preps_page"), count=true) %}
+        <div class="banner-container" hx-get="{{ url_for('render_prep_feed') }}" hx-trigger="load once">
+            {{ spinner() }}
+        </div>
+        {% endcall %}
+        {% call dash_panel("calendar", "Calendar", "bi-calendar-week", url_for("timeline_page")) %}
+        <div hx-get="{{ url_for('events_week') }}" hx-trigger="intersect once" hx-swap="outerHTML">
+            {{ spinner() }}
+        </div>
+        {% endcall %}
+        {% call dash_panel("workflows", "Workflows", "bi-diagram-3") %}
+        {% include "components/workflow-container.html"%}
+        {% endcall %}
+        {% call dash_panel("system", "System", "bi-hdd-network") %}
+        <div class="dash-panel-scroll p-2 d-flex flex-column gap-3">
+            <section class="status-card" aria-label="Storage">
+                <header class="status-card-header">
+                    <span class="status-card-title"><i class="bi bi-hdd-network" aria-hidden="true"></i> Storage</span>
+                </header>
+                <div class="status-tiles">
+                    <div class="status-tile">
+                        <div class="status-tile-label">Cluster storage</div>
+                        <div class="status-tile-value">
+                            <span class="status-pill is-off" id="mount-status-badge">Checking…</span>
+                        </div>
+                        <div class="status-tile-sub" id="mount-status-details">Share mounts from the cluster</div>
+                    </div>
+                    <div class="status-tile">
+                        <div class="status-tile-label">Server storage</div>
+                        <div class="status-tile-value" id="storage-usage-badge">…</div>
+                        <div class="status-bar" aria-hidden="true"><span id="storage-usage-bar" style="width: 0%"></span></div>
+                        <div class="status-tile-sub" id="storage-usage-details"></div>
+                    </div>
+                </div>
+            </section>
+            {% if fs_index_enabled is defined and fs_index_enabled %}
+            <div hx-get="{{ url_for('fs_index_status') }}" hx-trigger="intersect once" hx-swap="outerHTML">
+                {{ spinner() }}
+            </div>
+            {% endif %}
+            <section class="status-card" aria-label="Versions">
+                <header class="status-card-header">
+                    <span class="status-card-title"><i class="bi bi-box-seam" aria-hidden="true"></i> Versions</span>
+                </header>
+                <div class="status-tiles is-compact">
+                    {% for label, version in [("App", app_version), ("API", api_version), ("Database", db_version)] %}
+                    <div class="status-tile">
+                        <div class="status-tile-label">{{ label }}</div>
+                        <div class="status-tile-value"><code>{{ version }}</code></div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+        </div>
+        {% endcall %}
     </div>
+    <div class="dash dash-grid" id="dash-grid"></div>
 </div>
+{# runs before htmx processes the page, so the feeds load straight into the user's layout #}
+<script src="{{ url_for('static', filename='js/dashboard-layout.js') }}"></script>
+<script>
+DashLayout.init(document.getElementById("dash-grid"), document.getElementById("dash-panel-store"), {
+    cookieName: "dash_layout",
+    // the classic dashboard: two feeds on the left, two tab groups on the right
+    defaultLayout: {
+        s: "row", z: [0.5, 0.5], c: [
+            { s: "col", z: [0.5, 0.5], c: [{ t: ["seq-requests"] }, { t: ["experiments"] }] },
+            { s: "col", z: [0.5, 0.5], c: [{ t: ["projects", "pools", "preps"] }, { t: ["calendar", "workflows", "system"] }] },
+        ],
+    },
+});
+</script>
 <script>
 $(document).ready(function() {
-    // --- Tab Persistence Logic ---
-    function setCookie(name, value, days) {
-        var expires = "";
-        if (days) {
-            var date = new Date();
-            date.setTime(date.getTime() + (days*24*60*60*1000));
-            expires = "; expires=" + date.toUTCString();
-        }
-        document.cookie = name + "=" + (value || "")  + expires + "; path=/";
-    }
-    
-    function getCookie(name) {
-        var nameEQ = name + "=";
-        var ca = document.cookie.split(';');
-        for(var i=0;i < ca.length;i++) {
-            var c = ca[i];
-            while (c.charAt(0)==' ') c = c.substring(1,c.length);
-            if (c.indexOf(nameEQ) == 0) return c.substring(nameEQ.length,c.length);
-        }
-        return null;
-    }
-
-    // Save tab state on click
-    $('button[data-bs-toggle="tab"]').on('shown.bs.tab', function (e) {
-        var tabId = $(e.target).attr('data-bs-target');
-        
-        // Find a consistent index for the tab group (0 for top-right, 1 for bottom-right)
-        var groupIndex = $('.nav-tabs').index($(e.target).closest('.nav-tabs'));
-        setCookie('dashboardTab-' + groupIndex, tabId, 7);
-    });
-
-    // Restore tab state on load
-    $('.nav-tabs').each(function(index, navTab) {
-        var tabId = getCookie('dashboardTab-' + index);
-        if (tabId) {
-            var $tabBtn = $(navTab).find('button[data-bs-target="' + tabId + '"]');
-            if ($tabBtn.length) {
-                // Correct Bootstrap 5 API for showing tabs programmatically
-                var tab = new bootstrap.Tab($tabBtn[0]);
-                tab.show();
-            }
-        }
-    });
-
     function renderStatus(data) {
         var $badge = $("#mount-status-badge");
         var $details = $("#mount-status-details");

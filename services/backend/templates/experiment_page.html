@@ -1,3 +1,4 @@
+{% from "components/timeline-button.jinja2" import timeline_button with context %}
 {% from "components/overview-graph.jinja2" import overview_button, overview_modal with context %}
 {% from "components/metadata_group.jinja2" import metadata_group, metadata_group_link, metadata_group_email_link, metadata_quantity %}
 {% from "components/status_bar.jinja2" import experiment_status_bar with context %}
@@ -13,6 +14,7 @@
         </div>
         <div class="page-controls">
             {{ overview_button("experiment-overview") }}
+            {{ timeline_button("experiment", experiment.id) }}
             <button type="button" class="btn btn-primary" data-bs-toggle="modal"
             data-bs-target="#xl-modal" hx-target="#xl-modal-content" hx-swap="innerHTML"
             hx-get="{{ url_for('MediaFileForm.Upload', experiment_id=experiment.id) }}">
@@ -62,7 +64,7 @@
         {{ experiment_status_bar(experiment) }}
     </div>
 
-    <ul class="nav nav-tabs page-tabs" role="tablist">
+    <ul class="nav nav-tabs page-tabs" data-tabs-key="experiment" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" id="pools-tab-btn" data-bs-toggle="tab" data-bs-target="#pools-tab"
                 type="button" role="tab" aria-controls="pools-tab" aria-selected="true">

@@ -20,7 +20,8 @@ class TODOComment(Base):
     text: Mapped[str] = mapped_column(sa.Text, nullable=False)
     timestamp_utc: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     
-    task_status: Mapped[TaskStatus | None] = mapped_column(EnumColumn[TaskStatus](TaskStatus), nullable=True, default=0, name="task_status_id", key="task_status")
+    task_status: Mapped[TaskStatus | None] = mapped_column(EnumColumn[TaskStatus](TaskStatus), nullable=True, default=None, name="task_status_id", key="task_status")
+    """None for a plain note (planning board); a to-do has one (COMPLETED once ticked off)."""
     
     author_id: Mapped[int] = mapped_column(sa.ForeignKey("lims_user.id"), nullable=False)
     author: Mapped["User"] = relationship("User", lazy="joined")

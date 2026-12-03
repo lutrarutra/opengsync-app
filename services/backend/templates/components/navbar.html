@@ -20,6 +20,7 @@
             <div class="nav-menu">
                 <a class="nav-menu-link {{ 'active' if active_page == 'lab_preps-page' else '' }}" href="{{ url_for('lab_preps_page') }}"><i class="bi bi-eyedropper"></i>Preps</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'design-page' else '' }}" href="{{ url_for('design') }}"><i class="bi bi-palette"></i>Design</a>
+                <a class="nav-menu-link {{ 'active' if active_page == 'timeline-page' else '' }}" href="{{ url_for('timeline_page') }}"><i class="bi bi-calendar-range"></i>Timeline</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'experiments-page' else '' }}" href="{{ url_for('experiments_page') }}"><i class="bi bi-hdd-rack"></i>Experiments</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'seq_run-page' else '' }}" href="{{ url_for('seq_runs_page') }}"><i class="bi bi-activity"></i>Runs</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'browser-page' else '' }}" href="{{ url_for('browser_page') }}"><i class="bi bi-folder2-open"></i>Files</a>

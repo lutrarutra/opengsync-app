@@ -7,6 +7,28 @@
     <div class="modal-body">
         <div id="experiment-form">
             {{ form.csrf_token.render() }}
+            {% if form.form_type == "create" %}
+            {# a flow cell design from the Design page's planning board; the preview shows what happens to its pools #}
+            <div class="row">
+                <div class="col-12 mb-2">
+                    <label class="form-label" for="experiment-flow-cell-design">Flow cell design <span class="text-body-secondary">(optional, from the Design page)</span></label>
+                    <select class="form-select" id="experiment-flow-cell-design" name="flow_cell_design_id"
+                        onchange="experiment_form_fill_from_plan(this)">
+                        <option value="">None</option>
+                        {% for plan in open_plans %}
+                        {% set wf = plan_workflow(plan) %}
+                        <option value="{{ plan.id }}" {% if flow_cell_design and flow_cell_design.id == plan.id %}selected{% endif %}
+                            data-name="{{ plan.name }}" data-workflow="{{ wf.id if wf else '' }}"
+                            data-cycles="{{ [plan.r1_cycles or '', plan.i1_cycles or '', plan.i2_cycles or '', plan.r2_cycles or ''] | join(',') if plan.pool_designs else '' }}">{{ plan.name }}{% if plan.stored_flow_cell_type %} · {{ plan.stored_flow_cell_type.label }}{% endif %} · {{ plan.pool_designs | length }} pool{% if plan.pool_designs | length != 1 %}s{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                    <div id="experiment-plan-preview" class="mt-2"
+                        hx-get="{{ url_for('preview_experiment_from_plan') }}" hx-include="#experiment-form"
+                        hx-trigger="load, change[target.tagName=='SELECT'] from:#experiment-form"
+                        hx-swap="innerHTML"></div>
+                </div>
+            </div>
+            {% endif %}
                 
             <div class="row">
                 {{ form.name.render("col-4") }}
@@ -37,3 +59,20 @@
         </div>
     </div>
 </div>
+
+<script>
+// a picked flow cell design fills the name, workflow and cycles that are still empty (all stay editable)
+function experiment_form_fill_from_plan(select) {
+    const option = select.selectedOptions[0];
+    const form = document.getElementById("experiment-form");
+    if (!option || !option.value || !form) return;
+    const fill = function (name, value) {
+        const input = form.querySelector('[name="' + name + '"]');
+        if (input && !input.value && value) input.value = value;
+    };
+    fill("name", option.dataset.name);
+    fill("workflow", option.dataset.workflow);
+    const cycles = (option.dataset.cycles || "").split(",");
+    ["r1_cycles", "i1_cycles", "i2_cycles", "r2_cycles"].forEach(function (name, i) { fill(name, cycles[i]); });
+}
+</script>

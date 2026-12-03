@@ -98,6 +98,8 @@ A flush hook on the SQLAlchemy session (`tracking.py`) looks at the status attri
 - **`detail`**: `op.detail(record, "text")` inside the block attaches a note to that record's change, e.g. the run folder or the experiment that triggered it.
 - **`declared`** is false when the operation does not declare the change (see [modes](#modes-reasons-and-database-enforcement)).
 
+**Measured values.** The same hook also records changes to a few measured values of existing records in `value_change` (`run_id`, `entity_type`, `entity_id`, `attribute` (column name), `old_value`, `new_value` as text, `timestamp_utc`), so measurements get a date, an author and an operation, which the records themselves do not keep. The values are listed in `tracking.TRACKED_VALUES`: Qubit concentration, average fragment size and Bioanalyzer report of pools, libraries and samples; the lane QC Qubit, loading Qubit, fragment size and Bioanalyzer report of lanes. They are written by `qc.qubit`, `qc.ba_report`, `qc.lanes` (which changes no status) and `experiment.load_flowcell`, and shown on Lab > Timeline. A value a record is created with (a clone, an upload) is not recorded, nor is setting the same value; values copied onto an existing record (merging samples) are, under that operation. A value changed outside an operation goes under `system.unattributed` without a warning. Measurements from before this table (2026-12) have no history.
+
 **Actor.**
 
 | Where | Actor |
@@ -597,6 +599,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `qc.qubit`<br>Qubit measurement | Workflow | Pool: ACCEPTED → STORED — pool was measured | — | `services/backend/server/forms/workflows/qubit_measure/QubitMeasureForm.py` |
 | `qc.ba_report`<br>Bioanalyzer report | Workflow | Pool: ACCEPTED → STORED — fragment size entered | — | `services/backend/server/forms/workflows/ba_report/CompleteBAReport.py` |
+| `qc.lanes`<br>Lane QC | Workflow | — | Changes no status; its lane Qubit and fragment sizes are dated through value_change. | `services/backend/server/forms/workflows/lane_qc/QCLanesForm.py`<br>`services/backend/server/forms/workflows/lane_qc/UnifiedQCLanesForm.py` |
 
 ### API
 

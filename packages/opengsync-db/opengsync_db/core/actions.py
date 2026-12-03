@@ -85,6 +85,25 @@ def remove_pool_from_lane(session: Session, experiment: models.Experiment, pool:
         session.flush()
     return lane
 
+def release_pool_designs(session: Session, pool_id: int, experiment_id: int | None) -> None:
+    """Keeps the planning board in step with a pool's experiment: a card of the pool (PoolDesign) planned on a flow
+    cell design that is not for the pool's experiment (experiment_id, None: the pool is on no experiment) leaves
+    that flow cell; the card stays, with the LIMS pools."""
+    PD, FCD = models.PoolDesign, models.FlowCellDesign
+    session.execute(
+        sa.update(PD)
+        .where(PD.pool_id == pool_id)
+        .where(PD.flow_cell_design_id.in_(
+            sa.select(FCD.id).where(FCD.experiment_id.is_distinct_from(experiment_id))
+            if experiment_id is not None
+            # leaving an experiment: only its own flow cell lets go (one without an experiment may keep planning it)
+            else sa.select(FCD.id).where(FCD.experiment_id.is_not(None))
+        ))
+        .values(flow_cell_design_id=None, lanes=None)
+        .execution_options(synchronize_session="fetch")
+    )
+
+
 def unlink_pool_experiment(session: Session, experiment_id: int, pool_id: int, flush: bool = True):
     if (experiment := session.get(models.Experiment, experiment_id)) is None:
         raise exceptions.NotFoundException(f"Experiment with id {experiment_id} does not exist")
@@ -111,6 +130,7 @@ def unlink_pool_experiment(session: Session, experiment_id: int, pool_id: int, f
     experiment.pools.remove(pool)
     session.add(pool)
     session.add(experiment)
+    release_pool_designs(session, pool_id=pool_id, experiment_id=None)
 
     if flush:
         session.flush()
@@ -476,6 +496,7 @@ def link_pool_experiment(session: Session, experiment: models.Experiment, pool: 
 
     session.add(experiment)
     session.add(pool)
+    release_pool_designs(session, pool_id=pool.id, experiment_id=experiment.id)
     
     if flush:
         session.flush()

@@ -19,6 +19,8 @@
 @import "./browser.css";
 @import "./design.css";
 @import "./plan-board.css";
+@import "./timeline.css";
+@import "./hover-card.css";
 @import "./multiple-select.css";
 @import "./search-select.css";
 @import "./global-search.css";

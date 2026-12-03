@@ -23,7 +23,12 @@
         overflow-x: hidden;
         flex-direction: column;
         gap: 10px;
+    }
 
+    /* card styles shared by the fixed customer dashboard and the insider dock (&.dash-grid) */
+    .dash-left,
+    .dash-right,
+    &.dash-grid {
         .dash-component-title-container {
             white-space: nowrap;
             overflow: hidden;
@@ -137,7 +142,10 @@
     /* Dashboard feeds: distinct white cards on the shaded panel body */
     .banner-container {
         gap: 8px;
-        padding: 8px 10px;
+        /* no right padding: the reserved (thin) scrollbar gutter is the right margin,
+           so the thumb sits centred between card edge and panel border */
+        padding: 8px 0 8px 10px;
+        scrollbar-gutter: stable;
 
         & .element-banner {
             background-color: var(--color-white);
@@ -493,14 +501,15 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
 }
 
-/* the System tab's cards can be taller than the panel */
-.dash-component-content #tab-system {
+/* the System panel's cards can be taller than the panel */
+.dash-panel-scroll {
+    height: 100%;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #ccc transparent;
 }
 
-#tab-system > * {
+.dash-panel-scroll > * {
     flex-shrink: 0;
 }
 
@@ -512,4 +521,214 @@
 
 .status-tiles.is-compact .status-tile-value code {
     font-size: inherit;
+}
+
+/* ── insider dashboard dock (js/dashboard-layout.js): groups of tabbed panels in nested splits ── */
+
+.dash.dash-grid {
+    gap: 0;
+}
+
+.dash-split {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+
+    &.dash-split-row { flex-direction: row; }
+    &.dash-split-col { flex-direction: column; }
+}
+
+.dash-grid .dash-group {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* divider between two children of a split; as wide as the old gap between cards, the line shows on hover */
+.dash-sash {
+    flex: 0 0 10px;
+    position: relative;
+    touch-action: none;
+
+    &::after {
+        content: "";
+        position: absolute;
+        border-radius: 2px;
+        background-color: transparent;
+        transition: background-color 0.12s ease 0.15s;
+    }
+
+    &.dash-sash-row {
+        cursor: col-resize;
+        &::after { top: 0; bottom: 0; left: 4px; width: 2px; }
+    }
+
+    &.dash-sash-col {
+        cursor: row-resize;
+        &::after { left: 0; right: 0; top: 4px; height: 2px; }
+    }
+
+    &:hover::after,
+    &.is-active::after {
+        background-color: var(--color-cemm-blue);
+    }
+}
+
+body.dash-resizing-row,
+body.dash-resizing-row * { cursor: col-resize !important; user-select: none; }
+body.dash-resizing-col,
+body.dash-resizing-col * { cursor: row-resize !important; user-select: none; }
+
+.dash-group-header {
+    position: relative;
+    gap: 6px;
+}
+
+/* tab strip: the empty space after the tabs drags the whole group */
+.dash-grid .dash-component-container .dash-component-header .dash-tabs {
+    flex: 1 1 auto;
+    align-self: stretch;
+    align-items: flex-end;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+.dash-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 0.4rem 0.75rem;
+
+    > .bi {
+        color: var(--color-gray-500);
+        font-size: 0.9em;
+    }
+
+    &.active > .bi {
+        color: var(--color-cemm-secondary);
+    }
+
+    &.is-dragging {
+        opacity: 0.45;
+    }
+
+    /* a hidden panel opened from the ⋯ menu: temporary until dragged onto a tab bar */
+    &.is-preview .dash-tab-title {
+        font-style: italic;
+    }
+
+    .tab-count {
+        margin-left: 0;
+    }
+}
+
+/* ⋯ menu: hidden panels can be clicked (preview) or dragged into the layout (keep) */
+.dash-menu-hint {
+    padding-top: 0;
+    font-size: 0.75rem;
+    color: var(--color-gray-500);
+}
+
+.dash-menu-panel[draggable="true"] {
+    cursor: grab;
+}
+
+body.dash-dragging-menu .dash-group-menu {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.dash-group-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    align-self: center;
+    flex-shrink: 0;
+}
+
+.dash-group-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--color-gray-600);
+    font-size: 0.85rem;
+    text-decoration: none;
+
+    &:hover,
+    &[aria-expanded="true"] {
+        background-color: var(--color-gray-200);
+        color: var(--color-gray-800);
+    }
+
+    &[hidden] {
+        display: none;
+    }
+}
+
+.dash-group-body {
+    position: relative;
+}
+
+.dash-panel {
+    height: 100%;
+    overflow: hidden;
+}
+
+/* drop previews while dragging tabs */
+.dash-insert-marker {
+    display: none;
+    position: absolute;
+    top: 6px;
+    bottom: 0;
+    width: 2px;
+    border-radius: 1px;
+    background-color: var(--color-cemm-blue);
+    pointer-events: none;
+    z-index: 5;
+}
+
+.dash-drop-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--color-cemm-blue);
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--color-cemm-blue) 15%, transparent);
+    pointer-events: none;
+    z-index: 20;
+
+    &[data-zone] { display: block; }
+    &[data-zone="left"] { right: 50%; }
+    &[data-zone="right"] { left: 50%; }
+    &[data-zone="top"] { bottom: 50%; }
+    &[data-zone="bottom"] { top: 50%; }
+}
+
+/* phones: the groups simply stack, no resizing or dragging */
+@media screen and (max-width: 768px) {
+    .dash-grid {
+        .dash-split {
+            flex-direction: column !important;
+            flex: none !important;
+        }
+
+        .dash-group {
+            flex: none !important;
+        }
+
+        .dash-sash {
+            display: none;
+        }
+    }
 }

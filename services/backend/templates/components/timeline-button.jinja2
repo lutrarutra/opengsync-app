@@ -1,0 +1,10 @@
+{# "Timeline" on a record's page (insiders): Lab > Timeline showing only this record, a row with all its events
+   (also when closed or long ago), zoomed to fit them (server/core/timeline.py: show; kind: one of SHOW_KINDS). #}
+{% macro timeline_button(kind, id) -%}
+{% if current_user.is_insider %}
+<a class="btn btn-primary" href="{{ url_for('timeline_page') }}?show={{ kind }}:{{ id }}"
+    title="All its events on the timeline, zoomed to fit them">
+    <i class="bi bi-calendar-range"></i> Timeline
+</a>
+{% endif %}
+{%- endmacro %}

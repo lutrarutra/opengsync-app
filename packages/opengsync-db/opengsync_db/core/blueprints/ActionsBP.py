@@ -7,6 +7,7 @@ from ...categories import (
     BarcodeOrientation, SeqRequestStatus, SampleStatus, ProjectStatus, SubmissionType
 )
 from ... import exceptions
+from .. import actions
 from ..DBBlueprint import DBBlueprint
 
 
@@ -103,6 +104,7 @@ class ActionsBP(DBBlueprint):
         experiment.pools.remove(pool)
         self.db.session.add(pool)
         self.db.session.add(experiment)
+        actions.release_pool_designs(self.db.session, pool_id=pool_id, experiment_id=None)
 
         if flush:
             self.db.session.flush()
@@ -447,6 +449,7 @@ class ActionsBP(DBBlueprint):
 
         self.db.session.add(experiment)
         self.db.session.add(pool)
+        actions.release_pool_designs(self.db.session, pool_id=pool.id, experiment_id=experiment.id)
         
         if flush:
             self.db.session.flush()

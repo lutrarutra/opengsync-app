@@ -1,3 +1,4 @@
+{% from "components/timeline-button.jinja2" import timeline_button with context %}
 {% from "components/overview-graph.jinja2" import overview_button, overview_modal with context %}
 {% from "components/tooltip.jinja2" import tooltip %}
 {% from "components/workflow_tile.jinja2" import workflow_tile with context %}
@@ -17,7 +18,8 @@
 
 {% macro review_tab_button(active) %}
 <li class="nav-item" role="presentation">
-    <button class="nav-link {% if active %}active{% endif %}" data-bs-toggle="tab"
+    {# data-tab-open: opens even if the insider moved or hid the tab (js/page-tabs.js) #}
+    <button class="nav-link {% if active %}active{% endif %}" data-bs-toggle="tab"{% if active %} data-tab-open{% endif %}
     data-bs-target="#request-review-tab" type="button" role="tab"
     aria-controls="request-review-tab" aria-selected="{{ 'true' if active else 'false' }}">Review {{ tab_count(review_checklist_steps_completed, review_checklist_steps_total) }}</button>
 </li>
@@ -53,6 +55,7 @@
         </div>
         <div class="page-controls">
             {{ overview_button("request-overview") }}
+            {{ timeline_button("request", seq_request.id) }}
             {% if current_user.is_insider and seq_request.status == C.SeqRequestStatus.ACCEPTED %}
             <button hx-get="{{ url_for('StoreSamplesAction.Begin', seq_request_id=seq_request.id) }}" class="btn btn-success"
                 data-bs-toggle="modal" data-bs-target="#xl-modal" hx-target="#xl-modal-content" hx-swap="innerHTML" hx-trigger="click">
@@ -182,7 +185,7 @@
         {{ seq_request_status_bar(seq_request) }}
     </div>
 
-    <ul class="nav nav-tabs page-tabs" role="tablist">
+    <ul class="nav nav-tabs page-tabs" data-tabs-key="seq_request" role="tablist">
         {% if in_review %}{{ review_tab_button(active=true) }}{% endif %}
         <li class="nav-item" role="presentation">
             <button class="nav-link {% if not in_review %}active{% endif %}" data-bs-toggle="tab"

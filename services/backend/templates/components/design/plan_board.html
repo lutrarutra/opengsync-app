@@ -1,53 +1,76 @@
-{# Planning board (server/core/plan_board.py). Cards are pool designs. Only cards with nothing linked
-   are placed by hand; the others follow their pool, then their request, and say which record put them here. #}
-{% from 'components/design/plan_card_macros.html' import plan_card with context %}
+{# Planning board (server/core/plan_board.py): pools to place on the left, flow cells on the right.
+   Drag a pool onto a flow cell plan, a Draft experiment, or "New flow cell". #}
+{% from 'components/design/plan_card_macros.html' import plan_card, flow_cell with context %}
 
-<div id="plan-board" class="plan-board-container"
-    hx-get="{{ url_for('render_plan_board') }}{% if board.show_done %}?show_done=true{% endif %}"
-    hx-trigger="planBoardChanged from:body" hx-swap="outerHTML" hx-disinherit="*"
-    data-move-url="{{ url_for('move_plan_card') }}">
-    <input type="hidden" id="plan-board-show-done" name="show_done" value="{{ 'true' if board.show_done else 'false' }}">
-    <div class="plan-board-toolbar">
-        <button type="button" class="btn btn-sm btn-outline-secondary"
-            hx-get="{{ url_for('render_plan_board') }}{% if not board.show_done %}?show_done=true{% endif %}"
-            hx-target="#plan-board" hx-swap="outerHTML">
-            {% if board.show_done %}Hide done{% else %}Show done ({{ board.num_done }}){% endif %}
-        </button>
-        <p class="plan-board-note">
-            Only <b>Heard about</b> and <b>Agreed</b> are set by hand. A card with a request or pool follows that record;
-            the line under each card says which one. The board never changes requests, pools or experiments.
-        </p>
-    </div>
-
-    <div class="plan-board-scroller">
-        <div class="plan-board">
-            {% for column in board.columns %}
-            {% set c = column.definition %}
-            <section class="plan-column {% if c.manual %}plan-column-manual{% endif %}" data-column="{{ c.key }}" aria-label="{{ c.label }}">
-                <header class="plan-column-head">
-                    <div class="plan-column-title">
-                        <span>{{ c.label }}</span>
-                        <span class="plan-column-count">{{ column.cards | length }}{% if column.num_m_reads %} · {{ "%g" | format(column.num_m_reads | round(1)) }} M{% endif %}</span>
-                    </div>
-                    <div class="plan-column-hint">{{ c.hint }}</div>
-                </header>
-                {% if c.manual %}
-                <form class="plan-quick-add" hx-post="{{ url_for('quick_add_plan_card', column=c.key) }}"
-                    hx-include="#plan-board-show-done" hx-target="#plan-board" hx-swap="outerHTML">
-                    <input class="form-control form-control-sm" name="name" maxlength="64" placeholder="+ Add: name, e.g. Novak GEX batch 2" required aria-label="Name of the new card">
+<div id="plan-board" class="plan-board-container" hx-disinherit="*"
+    hx-get="{{ url_for('render_plan_board') }}" hx-trigger="planBoardChanged from:body" hx-swap="outerHTML"
+    data-drop-url="{{ url_for('drop_on_plan_board') }}" data-link-url="{{ url_for('link_plan_card_to_pool') }}"
+    data-link-preview-url="{{ url_for('preview_plan_card_link') }}"
+    data-reorder-url="{{ url_for('reorder_plan_cards') }}">
+    <div class="plan-layout">
+        <section class="plan-pools" aria-label="Design pools">
+            <header class="plan-pools-head">
+                <div class="plan-column-title">
+                    <span>Design pools</span>
+                    <span class="plan-column-count">{{ board.possible_cards | length }}{% if board.num_m_reads_possible %} · {{ board.num_m_reads_possible | m_reads }} M{% endif %}</span>
+                </div>
+                <div class="plan-column-hint">Planned pools, not in the LIMS yet. You can link a design pool to a LIMS pool by dragging it on top of an existing pool in the LIMS pools column.</div>
+            </header>
+            {# the add form scrolls with the cards, outside the drop list (nothing is dropped above it), so this
+               column's header is no taller than the others' #}
+            <div class="plan-pools-body plan-pools-scroll">
+                <form class="plan-quick-add" hx-post="{{ url_for('quick_add_plan_card') }}" hx-target="#plan-board" hx-swap="outerHTML" autocomplete="off" data-form-type="other">
+                    <input class="form-control form-control-sm" name="name" maxlength="64" placeholder="+ Add, e.g. Novak GEX batch 2" required aria-label="Name of the design pool"
+                        autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
                     <div class="plan-quick-add-more">
-                        <input class="form-control form-control-sm plan-mono" name="cycles" placeholder="Cycles 51-8-8-51" required aria-label="Cycles R1-I1-I2-R2">
+                        <input class="form-control form-control-sm plan-quick-add-reads" name="num_m_requested_reads" inputmode="decimal" placeholder="Reads, M" aria-label="Requested reads, million (optional)" title="Requested reads in million (optional)" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
+                        <input class="form-control form-control-sm plan-mono" name="cycles" placeholder="Cycles 51-8-8-51" aria-label="Cycles R1-I1-I2-R2 (optional)" title="Cycles R1-I1-I2-R2 (optional)" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
                         <button type="submit" class="btn btn-sm btn-primary">Add</button>
                     </div>
                 </form>
-                {% endif %}
-                <div class="plan-column-body" data-column="{{ c.key }}">
-                    {% for card in column.cards %}{{ plan_card(card) }}{% endfor %}
-                    {% if not column.cards %}<div class="plan-column-empty">Nothing here</div>{% endif %}
+                <div class="plan-drop" data-target="pools" data-accepts="design">
+                    {% for card in board.possible_cards %}{{ plan_card(card) }}{% endfor %}
+                    {% if not board.possible_cards %}<div class="plan-drop-empty">Nothing to place</div>{% endif %}
                 </div>
-            </section>
-            {% endfor %}
-        </div>
+            </div>
+        </section>
+
+        <section class="plan-pools plan-pools-real" aria-label="LIMS pools">
+            <header class="plan-pools-head">
+                <div class="plan-column-title">
+                    <span>LIMS pools</span>
+                    <span class="plan-column-count">{{ board.lims_cards | length }}{% if board.num_m_reads_real %} · {{ board.num_m_reads_real | m_reads }} M{% endif %}</span>
+                </div>
+                <div class="plan-column-hint">On no experiment yet, oldest first. Any of them can join a Draft experiment.</div>
+            </header>
+            <div class="plan-drop plan-pools-body" data-target="pools" data-accepts="lims">
+                {% if board.num_pools_total > board.pool_cards | length %}
+                <div class="plan-drop-empty">{{ board.num_pools_total - board.pool_cards | length }} older pools with nothing planned not shown</div>
+                {% endif %}
+                {% for card in board.lims_cards %}{{ plan_card(card) }}{% endfor %}
+                {% if not board.lims_cards %}<div class="plan-drop-empty">Nothing to place</div>{% endif %}
+            </div>
+        </section>
+
+        <section class="plan-flow-cells" aria-label="Flow cells">
+            <header class="plan-fcs-head">
+                <div class="plan-column-title">
+                    <span>Flow cells</span>
+                    <span class="plan-column-count">{{ board.containers | length }} · plans and Draft experiments
+                        {% if board.containers %}<button type="button" class="plan-fc-collapse-all" onclick="plan_board_collapse_all()"
+                            title="Collapse all flow cells (expand all when all are collapsed)" aria-label="Collapse or expand all flow cells"><i class="bi bi-chevron-bar-contract"></i></button>{% endif %}
+                    </span>
+                </div>
+                <div class="plan-fc-new">
+                    <div class="plan-drop" data-target="new">
+                        <div class="plan-drop-empty"><i class="bi bi-plus-lg"></i> New flow cell: drop a pool here</div>
+                    </div>
+                </div>
+            </header>
+            <div class="plan-fcs-body">
+                {% for container in board.containers %}{{ flow_cell(container, workflow_groups) }}{% endfor %}
+            </div>
+        </section>
     </div>
 </div>
 
@@ -58,33 +81,181 @@ function plan_board_close_editors(except_id) {
     });
 }
 
+// a refused action (its error flash is shown by htmx) reloads the board, so a refused drag does not stay
+// where it was dropped; registered once for the page
+if (!window._planBoardErrorHook) {
+    window._planBoardErrorHook = true;
+    document.body.addEventListener("htmx:responseError", function (event) {
+        const board = document.getElementById("plan-board");
+        if (board && (board.contains(event.detail.elt) || event.detail.elt === board)) {
+            htmx.trigger(document.body, "planBoardChanged");
+        }
+    });
+}
+
+// linking a card to a LIMS pool asks first, showing what the server says will happen and where the card and the
+// pool disagree (name, reads, request); resolves to whether to go ahead
+function plan_board_confirm_link(pool_design_id, pool_id, relink) {
+    const board = document.getElementById("plan-board");
+    const params = new URLSearchParams({ pool_design_id: pool_design_id, pool_id: pool_id, relink: relink ? "true" : "false" });
+    return fetch(board.dataset.linkPreviewUrl + "?" + params, { headers: { "HX-Request": "true" } })
+        .then(function (response) {
+            if (!response.ok) throw new Error("preview failed");
+            return response.text();
+        })
+        .then(function (html) {
+            const preview = new DOMParser().parseFromString(html, "text/html").querySelector(".plan-link-preview");
+            const ok = preview && preview.dataset.ok === "true";
+            const warned = preview && preview.dataset.warnings !== "0";
+            return Swal.fire({
+                title: ok ? "Link to this LIMS pool?" : "Cannot link",
+                html: preview ? preview.outerHTML : html,
+                icon: !ok ? "error" : (warned ? "warning" : "question"),
+                showDenyButton: ok,
+                confirmButtonText: ok ? "Link" : "OK",
+                denyButtonText: "Cancel",
+                customClass: { htmlContainer: "plan-link-dialog" },
+            }).then(function (result) { return ok && result.isConfirmed; });
+        })
+        .catch(function () { return false; });
+}
+
+// the link editor: a pool other than the card's current one is confirmed first
+function plan_board_confirm_link_form(event, pool_design_id, current_pool_id) {
+    const input = event.detail.elt.querySelector("[name=pool_id]");
+    const pool_id = input ? input.value : "";
+    if (!pool_design_id || !pool_id || String(pool_id) === String(current_pool_id || "")) return;
+    event.preventDefault();
+    plan_board_confirm_link(pool_design_id, pool_id, true).then(function (go) {
+        if (go) event.detail.issueRequest(true);
+    });
+}
+
+// a flow cell's note / to-do editor opens expanded, and alone
+function plan_board_open_fc_editor(fc, editor_id) {
+    if (fc.classList.contains("collapsed")) plan_board_toggle_flow_cell(fc);
+    plan_board_close_editors(editor_id);
+}
+
+// collapsed flow cells, kept in a cookie for this browser ("plan:3,experiment:121"); expanded by default
+var PLAN_BOARD_COLLAPSED_COOKIE = "plan_board_collapsed";
+
+function plan_board_collapsed() {
+    const entry = document.cookie.split("; ").find(function (c) { return c.startsWith(PLAN_BOARD_COLLAPSED_COOKIE + "="); });
+    const value = entry ? decodeURIComponent(entry.split("=")[1]) : "";
+    return new Set(value ? value.split(",") : []);
+}
+
+function plan_board_set_collapsed(fc, collapsed) {
+    fc.classList.toggle("collapsed", collapsed);
+    const toggle = fc.querySelector(".plan-fc-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+}
+
+function plan_board_save_collapsed(keys) {
+    document.cookie = PLAN_BOARD_COLLAPSED_COOKIE + "=" + encodeURIComponent(Array.from(keys).join(","))
+        + "; path=/; max-age=31536000; SameSite=Lax";
+}
+
+function plan_board_toggle_flow_cell(fc) {
+    const keys = plan_board_collapsed();
+    const collapsed = !fc.classList.contains("collapsed");
+    if (collapsed) keys.add(fc.dataset.flowCell); else keys.delete(fc.dataset.flowCell);
+    plan_board_set_collapsed(fc, collapsed);
+    plan_board_save_collapsed(keys);
+}
+
+// the header button: collapse every flow cell, or expand them all when all are collapsed already
+function plan_board_collapse_all() {
+    const cells = Array.from(document.querySelectorAll("#plan-board .plan-fc[data-flow-cell]"));
+    const collapse = cells.some(function (fc) { return !fc.classList.contains("collapsed"); });
+    const keys = plan_board_collapsed();
+    cells.forEach(function (fc) {
+        plan_board_set_collapsed(fc, collapse);
+        if (collapse) keys.add(fc.dataset.flowCell); else keys.delete(fc.dataset.flowCell);
+    });
+    plan_board_save_collapsed(keys);
+}
+
 (function () {
     const board = document.getElementById("plan-board");
     if (!board) return;
 
+    const collapsed = plan_board_collapsed();
+    board.querySelectorAll(".plan-fc[data-flow-cell]").forEach(function (fc) {
+        if (collapsed.has(fc.dataset.flowCell)) plan_board_set_collapsed(fc, true);
+    });
+
+    // a design pool dropped on a LIMS pool with nothing planned yet links the card to it (as the link icon does);
+    // native drag events still reach the pool while SortableJS drags
+    let dragged = null, linking = false;
+    const linkable = function (pool) {
+        return dragged && dragged.dataset.item === "design" && dragged.dataset.kind === "design" && !dragged.classList.contains("locked");
+    };
+    board.querySelectorAll('[data-accepts=lims] .plan-item[data-item=pool]').forEach(function (pool) {
+        pool.addEventListener("dragover", function (e) {
+            if (!linkable(pool)) return;
+            e.preventDefault();
+            pool.classList.add("plan-link-target");
+        });
+        pool.addEventListener("dragleave", function () { pool.classList.remove("plan-link-target"); });
+        pool.addEventListener("drop", function (e) {
+            if (!linkable(pool)) return;
+            e.preventDefault();
+            linking = true;
+            pool.classList.remove("plan-link-target");
+            const params = new URLSearchParams({ pool_design_id: dragged.dataset.itemId, pool_id: pool.dataset.itemId });
+            plan_board_confirm_link(dragged.dataset.itemId, pool.dataset.itemId, false).then(function (go) {
+                if (go) htmx.ajax("POST", board.dataset.linkUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
+            });
+        });
+    });
+
+    const list_order = function (list) {
+        return Array.from(list.querySelectorAll(":scope > .plan-item:not(.locked)"))
+            .map(function (el) { return el.dataset.item + ":" + el.dataset.itemId; }).join(",");
+    };
+
     load_sortablejs().then(function (Sortable) {
-        const MANUAL = ["heard", "agreed"];
-        board.querySelectorAll(".plan-column-body").forEach(function (body) {
-            const key = body.dataset.column;
-            if (!MANUAL.includes(key)) return;  // only cards with nothing linked are moved by hand
-            Sortable.create(body, {
-                group: "plan-board-manual",
-                sort: false,
-                draggable: ".plan-card-manual",
+        board.querySelectorAll(".plan-drop").forEach(function (zone) {
+            const accepts = zone.dataset.accepts;  // set on the two pool columns
+            const sortable = zone.dataset.target === "pools" ? accepts === "design" : ["plan", "experiment"].includes(zone.dataset.target);
+            Sortable.create(zone, {
+                sort: sortable,
+                group: {
+                    name: "plan-board",
+                    // a pool column takes back only its own kind of card, and only from a flow cell;
+                    // design and LIMS pools are linked with the card's link icon, not by dragging
+                    put: accepts ? function (to, from, item) {
+                        return !from.el.dataset.accepts && item.dataset.kind === accepts;
+                    } : true,
+                },
+                draggable: ".plan-item:not(.locked)",
                 // controls and editors inside a card stay clickable and do not start a drag
                 filter: "button, a, input, select, textarea, label, .plan-card-editor",
                 preventOnFilter: false,
                 ghostClass: "plan-card-ghost",
                 animation: 120,
+                // while dragging, collapsed flow cells show a drop area on their title row
+                onStart: function (event) { dragged = event.item; board.classList.add("plan-dragging"); },
                 onEnd: function (event) {
-                    const to = event.to.dataset.column;
-                    if (to === event.from.dataset.column) return;
-                    const params = new URLSearchParams({
-                        pool_design_id: event.item.dataset.poolDesignId,
-                        column: to,
-                        show_done: document.getElementById("plan-board-show-done").value,
-                    });
-                    htmx.ajax("POST", board.dataset.moveUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
+                    dragged = null;
+                    board.classList.remove("plan-dragging");
+                    board.querySelectorAll(".plan-link-target").forEach(function (el) { el.classList.remove("plan-link-target"); });
+                    if (linking) { linking = false; return; }
+                    const to = event.to;
+                    const params = new URLSearchParams({ target: to.dataset.target });
+                    if (to.dataset.targetId) params.set("target_id", to.dataset.targetId);
+                    // the list's new order, kept where the order is set by hand (not the LIMS pools column)
+                    if (to.dataset.accepts !== "lims") params.set("order", list_order(to));
+                    if (event.to === event.from) {
+                        if (event.oldIndex === event.newIndex || to.dataset.accepts === "lims") return;
+                        htmx.ajax("POST", board.dataset.reorderUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
+                        return;
+                    }
+                    params.set("item", event.item.dataset.item);
+                    params.set("item_id", event.item.dataset.itemId);
+                    htmx.ajax("POST", board.dataset.dropUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
                 },
             });
         });

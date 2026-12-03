@@ -1,0 +1,34 @@
+{# Editor of a note or to-do on a card (card_ref, card_key) or a flow cell (plan): a new one (kind "note" or "todo",
+   which only presets the checkbox) or an existing one (kind "entry-edit", entry). A card answers with the card,
+   a flow cell with the board; a refusal keeps what was typed. #}
+{% if entry %}
+{% set post_url = url_for('set_plan_entry', entry_id=entry.id) %}
+{% elif plan %}
+{% set post_url = url_for('add_plan_entry', flow_cell_design_id=plan.id) %}
+{% else %}
+{% set post_url = url_for('add_plan_card_entry', **card_ref) %}
+{% endif %}
+{% set target = "#plan-board" if plan else "#plan-card-" ~ card_key %}
+{% set checkable = (entry.task_status is not none) if entry else (kind == 'todo') %}
+<form class="plan-editor" hx-post="{{ post_url }}" hx-target="{{ target }}" hx-swap="outerHTML" autocomplete="off" data-form-type="other">
+    <div class="plan-editor-head">
+        <span>{% if entry %}Edit{% else %}New{% endif %} note or to-do</span>
+        <button type="button" class="plan-editor-close" aria-label="Close" onclick="this.closest('.plan-card-editor').innerHTML=''"><i class="bi bi-x-lg"></i></button>
+    </div>
+    {# Enter saves, Shift+Enter starts a new line #}
+    <textarea class="form-control form-control-sm" name="text" rows="2" maxlength="2000" required autofocus
+        placeholder="{% if checkable %}e.g. Ask for the sample count{% else %}e.g. From Novak lab, arrives as pooled libraries{% endif %}"
+        data-1p-ignore data-lpignore="true" data-bwignore
+        onkeydown="if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); this.form.requestSubmit(); }">{{ entry.text if entry else '' }}</textarea>
+    <label class="plan-entry-checkable">
+        <input type="checkbox" class="form-check-input" name="checkable" value="true" {% if checkable %}checked{% endif %}>
+        To-do: can be ticked off
+    </label>
+    <div class="plan-editor-buttons">
+        <button type="submit" class="btn btn-sm btn-primary">{% if entry %}Save{% else %}Add{% endif %}</button>
+        {% if entry %}
+        <button type="button" class="btn btn-sm btn-link text-danger ms-auto" hx-post="{{ post_url }}" hx-vals='{"text": ""}'
+            hx-target="{{ target }}" hx-swap="outerHTML">Remove</button>
+        {% endif %}
+    </div>
+</form>

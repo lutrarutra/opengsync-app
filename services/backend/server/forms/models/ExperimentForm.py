@@ -1,11 +1,11 @@
 from typing import Literal
 
-from fastapi import Depends, Response
+from fastapi import Depends, Request, Response
 
 from opengsync_db import queries as Q, SyncSession, models, categories as C
 from opengsync_db.transitions import run_operation, create as create_ops, manual as manual_ops
 
-from ...core import responses, dependencies, exceptions as exc
+from ...core import responses, dependencies, exceptions as exc, plan_board
 from ...components import inputs
 from ..HTMXForm import HTMXForm, RouteFunc, FormFunc, htmx_route
 
@@ -27,10 +27,18 @@ class ExperimentForm(HTMXForm):
     i1_cycles = inputs.numeric.IntInputField("I1 Cycles", required=False, ge=0)
     i2_cycles = inputs.numeric.IntInputField("I2 Cycles", required=False, ge=0)
 
-    def __init__(self, form_type: Literal["create", "edit"], experiment: models.Experiment | None) -> None:
+    def __init__(
+        self, form_type: Literal["create", "edit"], experiment: models.Experiment | None,
+        flow_cell_design: models.FlowCellDesign | None = None,
+    ) -> None:
         super().__init__()
         self.form_type = form_type
         self.experiment = experiment
+        self.flow_cell_design = flow_cell_design
+        """Create only: the planning board's flow cell plan this experiment is made from."""
+        self._context["flow_cell_design"] = flow_cell_design
+        self._context["open_plans"] = []
+        self._context["plan_workflow"] = plan_board.plan_workflow
         if experiment is None and form_type == "edit":
             raise ValueError("Experiment must be provided for edit form.")
         elif experiment is not None and form_type == "create":
@@ -38,6 +46,8 @@ class ExperimentForm(HTMXForm):
 
         if form_type == "create":
             self.post_url = responses.url_for("ExperimentForm.Create")
+            if flow_cell_design is not None:
+                self.post_url = responses.url_for("ExperimentForm.Create").include_query_params(flow_cell_design_id=flow_cell_design.id)
         else:
             assert experiment is not None
             self.post_url = responses.url_for("ExperimentForm.Edit", experiment_id=experiment.id)
@@ -45,16 +55,30 @@ class ExperimentForm(HTMXForm):
     @classmethod
     def Init(cls, form_type: Literal["create", "edit"]) -> FormFunc:
         def dependency(
+            request: Request,
             experiment_id: int | None = None,
+            flow_cell_design_id: int | None = None,
             session: SyncSession = Depends(dependencies.db_session)
         ) -> "ExperimentForm":
+            if form_type == "create" and flow_cell_design_id is None and request.method == "POST":
+                # the flow cell design picked in the form (the board's button passes it in the URL instead)
+                value = str((getattr(request.state, "form_data", None) or {}).get("flow_cell_design_id") or "").strip()
+                flow_cell_design_id = int(value) if value.isdigit() else None
             if form_type == "edit" and experiment_id is None:
                 raise exc.BadRequestException("Experiment ID must be provided for edit form.")
             
             experiment = None
             if form_type != "create" and experiment_id is not None:  # a create form ignores a stray id
                 experiment = session.get_one(Q.experiment.select(id=experiment_id))
-            return ExperimentForm(form_type=form_type, experiment=experiment)
+            flow_cell_design = None
+            if form_type == "create" and flow_cell_design_id is not None:
+                flow_cell_design = session.get_one(Q.flow_cell_design.select(id=flow_cell_design_id))
+                if flow_cell_design.experiment_id is not None:
+                    raise exc.BadRequestException(f"{flow_cell_design.name} is already an experiment")
+            form = ExperimentForm(form_type=form_type, experiment=experiment, flow_cell_design=flow_cell_design)
+            if form_type == "create":
+                form._context["open_plans"] = plan_board.open_plans(session)
+            return form
         
         return dependency
 
@@ -87,6 +111,16 @@ class ExperimentForm(HTMXForm):
             current_user: models.User = Depends(dependencies.require_insider),
         ):
             form.operator.data = current_user.id
+            if (plan := form.flow_cell_design) is not None:
+                # prefilled from the planning board's plan; every field stays editable
+                form.name.data = plan.name
+                if (workflow := plan_board.default_workflow(plan.stored_flow_cell_type, plan.shared_lanes)) is not None:
+                    form.workflow.data = workflow.id
+                if plan.pool_designs:
+                    form.r1_cycles.data = plan.r1_cycles or None
+                    form.i1_cycles.data = plan.i1_cycles or None
+                    form.i2_cycles.data = plan.i2_cycles or None
+                    form.r2_cycles.data = plan.r2_cycles or None
             return form.make_response()
         return route
 
@@ -166,6 +200,16 @@ class ExperimentForm(HTMXForm):
                     i1_cycles=form.i1_cycles.data,
                     i2_cycles=form.i2_cycles.data,
                 ), flush=True)
+
+            if (plan := form.flow_cell_design) is not None:
+                # the plan stays attached; its LIMS pools are added as "Select pools" would (separate lanes:
+                # also on their planned lanes, as on the experiment page); the others stay planned on it
+                plan.experiment_id = experiment.id
+                plan.shared_lanes = workflow.combined_lanes
+                plan.stored_flow_cell_type = workflow.flow_cell_type
+                for design in plan.pool_designs:
+                    plan_board.add_to_experiment(session, design, experiment)
+                session.save(plan, flush=True)
 
             return responses.htmx_response(
                 redirect=responses.url_for("experiment_page", experiment_id=experiment.id),

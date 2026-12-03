@@ -37,7 +37,6 @@ from .MUXType import MUXType
 from .DataPathType import DataPathType
 from .BarcodeOrientation import BarcodeOrientation
 from .TaskStatus import TaskStatus
-from .PlanStage import PlanStage
 from .OperationKind import OperationKind
 from .AccessLevel import AccessLevel
 from .ExtendedEnum import ExtendedEnum
@@ -82,7 +81,6 @@ __all__ = [
     "DataPathType",
     "BarcodeOrientation",
     "TaskStatus",
-    "PlanStage",
     "OperationKind",
     "AccessLevel",
     "ExtendedEnum",

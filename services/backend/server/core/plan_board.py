@@ -1,160 +1,175 @@
-"""Planning board: pool designs as cards, placed in columns by how far along they are.
+"""Planning board: plan which pools go on which flow cell.
 
-The board is a view. It never changes requests, pools or experiments; it reads their statuses and
-says which record put a card in its column. Only cards with nothing linked are placed by hand
-(PoolDesign.plan_stage). Linked cards follow, in this order of precedence:
+Left, the pools to place: pool designs on no flow cell (possible pools, or real pools put on the board)
+and LIMS pools that are on no experiment yet (Draft to Stored). Every LIMS pool shows as a card; a pool
+whose card holds nothing yet has no pool design row, one is written with the first change (pool_card_design). Right, the containers: flow cell designs
+("plans"), and Draft experiments. A plan can become an experiment; it then stays attached to it
+(FlowCellDesign.experiment_id) and shows the experiment's real pools next to what is still to come.
 
-1. the linked pool's experiment (on a flow cell, or done once the experiment is sequenced),
-2. the linked pool's status,
-3. the request (linked to the card, or else the pool's own request).
+The board writes pool designs and flow cell designs. It changes real records only through the platform's
+own actions and rules: a LIMS pool dropped on a Draft experiment is linked as "Select pools" would, and
+an experiment is created with the Create Experiment form.
 """
 from __future__ import annotations
 
-import datetime as dt
+import math
+import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy import orm
 
-from opengsync_db import models, localize, utc_now, categories as C
+from opengsync_db import models, localize, utc_now, categories as C, actions, queries as Q
 from opengsync_db.transitions import status as transition_status
 
 NEXT_STEP_LIMIT = 30
 """Linked requests get their next step from the status registry up to this many (one report each)."""
-DONE_LIMIT = 60
-"""Done cards are shown only on request, and at most this many (newest first)."""
+REAL_POOL_LIMIT = 100
+"""LIMS pools without a card listed at most: the newest ones, shown oldest first like the rest of the column."""
+
+PLACEABLE_POOL_STATUSES = (C.PoolStatus.DRAFT, C.PoolStatus.SUBMITTED, C.PoolStatus.ACCEPTED, C.PoolStatus.STORED)
+"""Real pools that can still be planned onto a flow cell."""
+OPEN_EXPERIMENT_STATUS = C.ExperimentStatus.DRAFT
+"""Only Draft experiments take pools, as on the experiment page."""
 
 
-@dataclass(frozen=True)
-class ColumnDef:
-    key: str
-    label: str
-    hint: str
-    manual: bool = False
-
-
-COLUMNS: list[ColumnDef] = [
-    ColumnDef("heard", "Heard about", "Word of mouth, nothing agreed. Set by hand.", manual=True),
-    ColumnDef("agreed", "Agreed", "Scope and timing settled, nothing in the platform yet. Set by hand.", manual=True),
-    ColumnDef("requested", "Requested", "Request is Draft, Submitted or Accepted, or a linked pool is not stored yet."),
-    ColumnDef("lab", "In the lab", "Request is Samples Stored: samples are being prepped and pooled."),
-    ColumnDef("ready", "Ready to load", "Pool is Stored, or the request is Prepared."),
-    ColumnDef("loaded", "On a flow cell", "Pool is in an experiment that has not finished sequencing."),
-    ColumnDef("done", "Done or closed", "Pool sequenced, request processing or finished, or rejected / failed."),
-]
-COLUMN_BY_KEY = {c.key: c for c in COLUMNS}
-MANUAL_STAGE_COLUMN = {C.PlanStage.HEARD_ABOUT: "heard", C.PlanStage.AGREED: "agreed"}
-COLUMN_MANUAL_STAGE = {v: k for k, v in MANUAL_STAGE_COLUMN.items()}
-
-_POOL_WAITING = (C.PoolStatus.DRAFT, C.PoolStatus.SUBMITTED, C.PoolStatus.ACCEPTED)
-_POOL_DONE = (C.PoolStatus.SEQUENCED, C.PoolStatus.ARCHIVED, C.PoolStatus.REJECTED)
-_EXPERIMENT_DONE = (
-    C.ExperimentStatus.SEQUENCED, C.ExperimentStatus.DEMULTIPLEXED, C.ExperimentStatus.ARCHIVED,
-    C.ExperimentStatus.FAILED, C.ExperimentStatus.CANCELED,
-)
-_REQUEST_COLUMN = {
-    C.SeqRequestStatus.DRAFT: "requested",
-    C.SeqRequestStatus.SUBMITTED: "requested",
-    C.SeqRequestStatus.ACCEPTED: "requested",
-    C.SeqRequestStatus.SAMPLES_RECEIVED: "lab",
-    C.SeqRequestStatus.PREPARED: "ready",
-    C.SeqRequestStatus.DATA_PROCESSING: "done",
-    C.SeqRequestStatus.FINISHED: "done",
-    C.SeqRequestStatus.ARCHIVED: "done",
-    C.SeqRequestStatus.FAILED: "done",
-    C.SeqRequestStatus.REJECTED: "done",
-}
-
-
-@dataclass
-class Placement:
-    column: str
-    reason: str
-    """Which record put the card here, in the platform's own words, e.g. "Pool P_0412 is Stored"."""
-    warnings: list[str] = field(default_factory=list)
+def reads(value: float | None) -> float | None:
+    """A read count, or None when it is missing or not a number (some pools store NaN)."""
+    if value is None or math.isnan(value):
+        return None
+    return value
 
 
 def request_of(design: models.PoolDesign) -> models.SeqRequest | None:
-    """The card's own request, or else the linked pool's request."""
-    if design.seq_request is not None:
-        return design.seq_request
+    """The linked pool's request."""
     if design.pool is not None:
         return design.pool.seq_request
     return None
 
 
-def place(design: models.PoolDesign) -> Placement:
-    pool = design.pool
-    request = request_of(design)
-    warnings: list[str] = []
-
-    if design.seq_request is not None and pool is not None and pool.seq_request_id is not None \
-            and pool.seq_request_id != design.seq_request_id:
-        warnings.append(f"Pool {pool.name} belongs to request {pool.seq_request_id}, not to the linked request {design.seq_request_id}")
-
-    if pool is not None:
-        if pool.experiment is not None:
-            exp = pool.experiment
-            column = "done" if exp.status in _EXPERIMENT_DONE else "loaded"
-            return Placement(column, f"Pool {pool.name} is on experiment {exp.name} ({exp.status.label})", warnings)
-        if pool.status == C.PoolStatus.STORED:
-            return Placement("ready", f"Pool {pool.name} is {pool.status.label}", warnings)
-        if pool.status in _POOL_DONE:
-            return Placement("done", f"Pool {pool.name} is {pool.status.label}", warnings)
-        if pool.status == C.PoolStatus.REPOOLED:
-            merged = pool.merged_to_pool
-            warnings.append(f"Pool {pool.name} was re-pooled{f' into {merged.name}' if merged else ''}: link the new pool")
-        if request is None:
-            return Placement("requested", f"Pool {pool.name} is {pool.status.label}", warnings)
-
-    if request is not None:
-        column = _REQUEST_COLUMN.get(request.status, "requested")
-        if request.status == C.SeqRequestStatus.PREPARED and pool is None:
-            warnings.append("Request is Prepared: link its pool to follow it onto a flow cell")
-        return Placement(column, f"Request {request.identifier} is {request.status.label}", warnings)
-
-    return Placement(MANUAL_STAGE_COLUMN[design.plan_stage], "Nothing linked: set by hand", warnings)
+def cycles_text(r1: int | None, i1: int | None, i2: int | None, r2: int | None) -> str | None:
+    if None in (r1, i1, i2, r2):
+        return None
+    return f"{r1}-{i1}-{i2}-{r2}"
 
 
 def is_manual(design: models.PoolDesign) -> bool:
-    return design.pool_id is None and design.seq_request_id is None
+    return design.pool_id is None
+
+
+def locked_reason(design: models.PoolDesign) -> str | None:
+    """Why a card cannot be dragged: its pool is really on an experiment (changed on the experiment page)."""
+    pool = design.pool
+    if pool is not None and pool.experiment_id is not None:
+        name = pool.experiment.name if pool.experiment is not None else pool.experiment_id
+        return f"Pool {pool.name} is on experiment {name}: remove it there to plan it elsewhere"
+    return None
+
+
+def pool_card_design(pool: models.Pool) -> models.PoolDesign:
+    """The card of a LIMS pool that has no pool design yet: a pool design that is not saved. Saving it (with the
+    first change made on the card) writes the row; until then nothing is written for the pool."""
+    design = models.PoolDesign(
+        name=pool.name[:models.PoolDesign.name.type.length], pool_id=pool.id,
+        num_m_requested_reads=reads(pool.num_m_reads_requested),
+    )
+    # set without the relationship's events, so the unsaved card is not added to the session through the pool
+    orm.attributes.set_committed_value(design, "pool", pool)
+    return design
+
+
+def design_key(design: models.PoolDesign) -> str:
+    """The card's key in the page: its pool design, or its pool while the card is not saved."""
+    return str(design.id) if design.id is not None else f"pool-{design.pool_id}"
+
+
+def design_ref(design: models.PoolDesign) -> dict[str, int | None]:
+    """Query parameters naming the card for the board's routes."""
+    return {"pool_design_id": design.id} if design.id is not None else {"pool_id": design.pool_id}
+
+
+def pool_lanes(design: models.PoolDesign, experiment: models.Experiment | None) -> list[int] | None:
+    """Lanes of the card: the pool's real lanes once it is on the experiment, else the planned ones."""
+    pool = design.pool
+    if experiment is not None and pool is not None and pool.experiment_id == experiment.id:
+        return sorted({link.lane_num for link in pool.lane_links}) or None
+    return design.lanes
+
+
+def cycle_target(experiment: models.Experiment | None, designs: list[models.PoolDesign]) -> list[int] | None:
+    """The cycles a flow cell runs, R1, I1, I2, R2: its experiment's once all are set, else the most any of its
+    cards needs (cards without cycles left out)."""
+    e = experiment
+    if e is not None and None not in (e.r1_cycles, e.i1_cycles, e.i2_cycles, e.r2_cycles):
+        return [e.r1_cycles or 0, e.i1_cycles or 0, e.i2_cycles or 0, e.r2_cycles or 0]
+    with_cycles = [d for d in designs if None not in (d.cycles_r1, d.cycles_i1, d.cycles_i2, d.cycles_r2)]
+    if not with_cycles:
+        return None
+    return [max(getattr(d, f"cycles_{r}") or 0 for d in with_cycles) for r in ("r1", "i1", "i2", "r2")]
+
+
+def card_cycle_target(design: models.PoolDesign) -> list[int] | None:
+    """The cycle target of the flow cell the card is on (None when on none), to render the card alone."""
+    plan = design.flow_cell_design
+    return cycle_target(plan.experiment, list(plan.pool_designs)) if plan is not None else None
 
 
 @dataclass
 class Card:
+    """A pool design: a possible pool, or a LIMS pool (its pool design possibly not saved yet)."""
     design: models.PoolDesign
-    placement: Placement
     request: models.SeqRequest | None
+    warnings: list[str] = field(default_factory=list)
     next_in_platform: str | None = None
     """Next step of the request's route, from the status registry (same text as its Status tab)."""
     blocker: str | None = None
     """Why that step is not done yet, from the status registry."""
 
     @property
+    def saved(self) -> bool:
+        return self.design.id is not None
+
+    @property
+    def key(self) -> str:
+        return design_key(self.design)
+
+    @property
+    def ref(self) -> dict[str, int | None]:
+        return design_ref(self.design)
+
+    @property
     def manual(self) -> bool:
         return is_manual(self.design)
 
     @property
-    def arrives_as(self) -> C.SubmissionType | None:
-        return self.request.submission_type if self.request is not None else self.design.submission_type
+    def num_open_todos(self) -> int:
+        return sum(1 for t in self.design.entries if t.task_status is not None and t.task_status != C.TaskStatus.COMPLETED)
+
+    @property
+    def num_notes(self) -> int:
+        return sum(1 for t in self.design.entries if t.task_status is None)
+
+    @property
+    def locked(self) -> str | None:
+        return locked_reason(self.design)
 
     @property
     def num_m_reads(self) -> float | None:
         pool = self.design.pool
-        if pool is not None and pool.num_m_reads_requested:
-            return pool.num_m_reads_requested
-        return self.design.num_m_requested_reads
+        if pool is not None and reads(pool.num_m_reads_requested):
+            return reads(pool.num_m_reads_requested)
+        return reads(self.design.num_m_requested_reads)
 
     @property
     def reads_from_pool(self) -> bool:
         pool = self.design.pool
-        return pool is not None and bool(pool.num_m_reads_requested)
+        return pool is not None and bool(reads(pool.num_m_reads_requested))
 
     @property
-    def cycles(self) -> str:
+    def cycles(self) -> str | None:
         d = self.design
-        return f"{d.cycles_r1}-{d.cycles_i1}-{d.cycles_i2}-{d.cycles_r2}"
+        return cycles_text(d.cycles_r1, d.cycles_i1, d.cycles_i2, d.cycles_r2)
 
     @property
     def days_to_expected(self) -> int | None:
@@ -164,108 +179,565 @@ class Card:
 
 
 @dataclass
-class Column:
-    definition: ColumnDef
+class Container:
+    """A flow cell: a plan (flow cell design), a Draft experiment, or a plan that became an experiment."""
+    plan: models.FlowCellDesign | None
+    experiment: models.Experiment | None
     cards: list[Card]
+    experiment_cards: list[Card]
+    """Pools really on the experiment that no card on this plan stands for (their cards are not saved yet)."""
+
+    @property
+    def name(self) -> str:
+        if self.experiment is not None:
+            return self.experiment.name
+        assert self.plan is not None
+        return self.plan.name
+
+    @property
+    def flow_cell_type(self) -> C.FlowCellType | None:
+        if self.experiment is not None:
+            return self.experiment.workflow.flow_cell_type
+        assert self.plan is not None
+        return self.plan.stored_flow_cell_type
+
+    @property
+    def workflow(self) -> C.ExperimentWorkFlow | None:
+        """The experiment's workflow, or the one the plan stands for."""
+        if self.experiment is not None:
+            return self.experiment.workflow
+        assert self.plan is not None
+        return plan_workflow(self.plan)
+
+    @property
+    def shared_lanes(self) -> bool:
+        """Every pool on every lane (Standard), or separate lanes with each pool on the lanes picked for it (XP).
+        An experiment's workflow decides."""
+        if self.experiment is not None:
+            return self.experiment.workflow.combined_lanes
+        assert self.plan is not None
+        return self.plan.shared_lanes
+
+    @property
+    def num_lanes(self) -> int:
+        fct = self.flow_cell_type
+        return fct.num_lanes if fct is not None else 0
+
+    @property
+    def lane_fill(self) -> list[tuple[int, float, float | None]]:
+        """Per lane: number, planned M reads and share of the lane's capacity. Shared lanes split every pool
+        evenly; otherwise a card's reads are split over its lanes, and real pools on the experiment over
+        their lanes there."""
+        n = self.num_lanes
+        if n == 0:
+            return []
+        lane_reads = [0.0] * n
+        if self.shared_lanes:
+            lane_reads = [self.num_m_reads / n] * n
+        else:
+            for card in self.cards + self.experiment_cards:
+                lanes = [lane for lane in (pool_lanes(card.design, self.experiment) or []) if 1 <= lane <= n]
+                for lane in lanes:
+                    lane_reads[lane - 1] += (card.num_m_reads or 0.0) / len(lanes)
+        per_lane = self.flow_cell_type.max_m_reads_per_lane if self.flow_cell_type else 0
+        return [(i + 1, r, r / per_lane if per_lane else None) for i, r in enumerate(lane_reads)]
+
+    @property
+    def num_without_lanes(self) -> int:
+        if self.shared_lanes:
+            return 0
+        return sum(1 for c in self.cards + self.experiment_cards if not pool_lanes(c.design, self.experiment))
 
     @property
     def num_m_reads(self) -> float:
-        return sum(c.num_m_reads or 0.0 for c in self.cards)
+        return sum(c.num_m_reads or 0.0 for c in self.cards + self.experiment_cards)
+
+    @property
+    def fill(self) -> float | None:
+        """Planned reads as a share of the flow cell's capacity."""
+        fct = self.flow_cell_type
+        if fct is None or fct.max_m_reads <= 0:
+            return None
+        return self.num_m_reads / fct.max_m_reads
+
+    @property
+    def num_pools(self) -> int:
+        return len(self.cards) + len(self.experiment_cards)
+
+    @property
+    def num_without_cycles(self) -> int:
+        return sum(1 for c in self.cards if c.cycles is None)
+
+    @property
+    def cycles(self) -> str | None:
+        """Most cycles any card needs per read, R1-I1-I2-R2."""
+        designs = [c.design for c in self.cards if c.cycles is not None]
+        if not designs:
+            return None
+        return cycles_text(
+            max(d.cycles_r1 or 0 for d in designs), max(d.cycles_i1 or 0 for d in designs),
+            max(d.cycles_i2 or 0 for d in designs), max(d.cycles_r2 or 0 for d in designs),
+        )
+
+    @property
+    def cycle_target(self) -> list[int] | None:
+        """The cycles the flow cell runs, R1, I1, I2, R2: the experiment's once all are set, else the most any card
+        needs. A card below it does not use the flow cell's full read length."""
+        return cycle_target(self.experiment, [c.design for c in self.cards])
+
+    @property
+    def experiment_cycles(self) -> str | None:
+        e = self.experiment
+        return cycles_text(e.r1_cycles, e.i1_cycles, e.i2_cycles, e.r2_cycles) if e is not None else None
 
 
 @dataclass
 class Board:
-    columns: list[Column]
-    num_done: int
-    show_done: bool
+    cards: list[Card]
+    """Pool designs on no flow cell."""
+    pool_cards: list[Card]
+    """Cards (not saved yet) of LIMS pools on no experiment and with no pool design."""
+    num_pools_total: int
+    containers: list[Container]
+    released: list[str] = field(default_factory=list)
+    """Cards that came back from plans whose experiment left Draft, while loading this board."""
 
     @property
-    def num_cards(self) -> int:
-        return sum(len(c.cards) for c in self.columns)
+    def possible_cards(self) -> list[Card]:
+        """Design pools: cards with no LIMS pool behind them."""
+        return [c for c in self.cards if c.design.pool_id is None]
+
+    @property
+    def real_cards(self) -> list[Card]:
+        """Cards of LIMS pools, taken off a flow cell."""
+        return [c for c in self.cards if c.design.pool_id is not None]
+
+    @property
+    def lims_cards(self) -> list[Card]:
+        """The LIMS pools column, by pool ID, oldest first."""
+        return sorted(self.real_cards + self.pool_cards, key=lambda c: c.design.pool_id or 0)
+
+    @property
+    def num_m_reads_possible(self) -> float:
+        return sum(c.num_m_reads or 0.0 for c in self.possible_cards)
+
+    @property
+    def num_m_reads_real(self) -> float:
+        return sum(c.num_m_reads or 0.0 for c in self.lims_cards)
+
+
+def _warnings(design: models.PoolDesign) -> list[str]:
+    warnings: list[str] = []
+    pool = design.pool
+    if pool is not None and pool.status == C.PoolStatus.REPOOLED:
+        merged = pool.merged_to_pool
+        warnings.append(f"Pool {pool.name} was re-pooled{f' into {merged.name}' if merged else ''}: link the new pool")
+    elif pool is not None and pool.status not in PLACEABLE_POOL_STATUSES and pool.experiment_id is None:
+        warnings.append(f"Pool {pool.name} is {pool.status.label}")
+    return warnings
+
+
+def make_card(design: models.PoolDesign) -> Card:
+    return Card(design, request_of(design), _warnings(design))
 
 
 def _sort_key(card: Card) -> tuple:
+    """Order set by hand on the board; cards never placed come last, oldest first."""
     d = card.design
-    return (d.expected_date is None, d.expected_date or dt.date.max, d.id)
+    return (d.position is None, d.position or 0, d.id)
 
 
-_OPTIONS = (
-    orm.selectinload(models.PoolDesign.seq_request),
-    orm.selectinload(models.PoolDesign.flow_cell_design),
+_DESIGN_OPTIONS = (
+    orm.selectinload(models.PoolDesign.entries),
+    orm.selectinload(models.PoolDesign.flow_cell_design).selectinload(models.FlowCellDesign.experiment),
     orm.selectinload(models.PoolDesign.pool).selectinload(models.Pool.experiment),
     orm.selectinload(models.PoolDesign.pool).selectinload(models.Pool.seq_request),
     orm.selectinload(models.PoolDesign.pool).selectinload(models.Pool.merged_to_pool),
 )
 
 
-def load(session: Any, show_done: bool = False) -> Board:
-    """All pool designs that are not on an archived flow cell design, as a board."""
-    FCD = models.FlowCellDesign
-    stmt = (
-        sa.select(models.PoolDesign)
-        .outerjoin(FCD, FCD.id == models.PoolDesign.flow_cell_design_id)
-        .where(sa.or_(FCD.id.is_(None), FCD.task_status < C.TaskStatus.COMPLETED))
-        .options(*_OPTIONS)
+_EXPERIMENT_POOL_OPTIONS = (
+    orm.selectinload(models.Pool.lane_links),
+    orm.selectinload(models.Pool.seq_request),
+)
+
+
+def release_closed_plans(session: Any) -> list[str]:
+    """A plan whose experiment has left Draft drops off the board. Cards on it that did not make it onto the
+    experiment (a design pool, or a LIMS pool that was not added) go back to the pool columns, on hold with
+    the reason, so nothing planned disappears silently."""
+    PD, FCD, E, P = models.PoolDesign, models.FlowCellDesign, models.Experiment, models.Pool
+    rows = session.execute(
+        sa.select(PD, E)
+        .join(FCD, FCD.id == PD.flow_cell_design_id)
+        .join(E, E.id == FCD.experiment_id)
+        .outerjoin(P, P.id == PD.pool_id)
+        .where(E.status != OPEN_EXPERIMENT_STATUS)
+        .where(sa.or_(P.id.is_(None), P.experiment_id.is_distinct_from(E.id)))
+    ).all()
+    released: list[str] = []
+    for design, experiment in rows:
+        released.append(f"{design.name} is back from {experiment.name} (now {experiment.status.label}), on hold")
+        design.flow_cell_design_id = None
+        design.lanes = None
+        if design.hold_reason is None:
+            design.hold_reason = f"Not added to {experiment.name} before it was {experiment.status.label}"[:256]
+    # a pool that has since been put on another experiment (e.g. on the experiment page) is no longer planned on
+    # this flow cell: the card leaves the plan and is shown with the experiment the pool is on
+    moved = session.execute(
+        sa.select(PD, FCD, P)
+        .join(FCD, FCD.id == PD.flow_cell_design_id)
+        .join(P, P.id == PD.pool_id)
+        .where(FCD.task_status < C.TaskStatus.COMPLETED)
+        .where(P.experiment_id.is_not(None))
+        .where(P.experiment_id.is_distinct_from(FCD.experiment_id))
+        .options(orm.selectinload(P.experiment))
+    ).all()
+    for design, plan, pool in moved:
+        released.append(f"{design.name} is on experiment {pool.experiment.name}, taken off {plan.name}")
+        design.flow_cell_design_id = None
+        design.lanes = None
+    # a LIMS pool joins a Draft experiment as soon as it is planned on its flow cell; one that is not on it (any
+    # more) was taken off the experiment (e.g. on the experiment page): the card leaves the flow cell too and the
+    # pool is back with the LIMS pools
+    removed = session.execute(
+        sa.select(PD, E, P)
+        .join(FCD, FCD.id == PD.flow_cell_design_id)
+        .join(E, E.id == FCD.experiment_id)
+        .join(P, P.id == PD.pool_id)
+        .where(E.status == OPEN_EXPERIMENT_STATUS)
+        .where(P.experiment_id.is_(None))
+    ).all()
+    for design, experiment, pool in removed:
+        released.append(f"{pool.name} is not on {experiment.name} (any more): back with the LIMS pools")
+        design.flow_cell_design_id = None
+        design.lanes = None
+    if rows or moved or removed:
+        session.flush()
+    return released
+
+
+def board_plans_select() -> sa.Select:
+    """The flow cell plans on the board: not experiments yet, and plans of Draft experiments (completed and archived
+    plans are from the old Design tab). Also used by the timeline."""
+    FCD, E = models.FlowCellDesign, models.Experiment
+    return (
+        sa.select(FCD)
+        .outerjoin(E, E.id == FCD.experiment_id)
+        .where(FCD.task_status < C.TaskStatus.COMPLETED)
+        .where(sa.or_(FCD.experiment_id.is_(None), E.status == OPEN_EXPERIMENT_STATUS))
     )
-    designs = session.scalars(stmt).all()
 
-    cards = [Card(d, place(d), request_of(d)) for d in designs]
-    by_column: dict[str, list[Card]] = {c.key: [] for c in COLUMNS}
-    for card in cards:
-        by_column[card.placement.column].append(card)
 
-    num_done = len(by_column["done"])
-    if show_done:
-        by_column["done"] = sorted(by_column["done"], key=lambda c: c.design.id, reverse=True)[:DONE_LIMIT]
-    else:
-        by_column["done"] = []
+def board_designs_select(plan_ids: list[int]) -> sa.Select:
+    """The cards on the board: on one of its plans (plan_ids), or on no flow cell while their pool (if any) can
+    still be planned. Also used by the timeline."""
+    PD, P = models.PoolDesign, models.Pool
+    return (
+        sa.select(PD)
+        .outerjoin(P, P.id == PD.pool_id)
+        .where(sa.or_(
+            PD.flow_cell_design_id.in_(plan_ids) if plan_ids else sa.false(),
+            # on no flow cell, and the pool (if any) can still be planned
+            sa.and_(
+                PD.flow_cell_design_id.is_(None),
+                sa.or_(P.id.is_(None), sa.and_(P.experiment_id.is_(None), P.status.in_(PLACEABLE_POOL_STATUSES + (C.PoolStatus.REPOOLED,)))),
+            ),
+        ))
+    )
 
-    for key in by_column:
-        if key != "done":
-            by_column[key].sort(key=_sort_key)
 
-    # next step of each request's route, for cards not yet done; the same request is reported once
+def load(session: Any) -> Board:
+    PD, FCD, E, P = models.PoolDesign, models.FlowCellDesign, models.Experiment, models.Pool
+    released = release_closed_plans(session)
+
+    plans = session.scalars(
+        board_plans_select()
+        .options(
+            orm.selectinload(FCD.experiment).selectinload(E.pools).options(*_EXPERIMENT_POOL_OPTIONS),
+            orm.selectinload(FCD.entries),
+        )
+        .order_by(FCD.id)
+    ).all()
+    planned_experiment_ids = {p.experiment_id for p in plans if p.experiment_id is not None}
+    plan_ids = [p.id for p in plans]
+
+    experiments = session.scalars(
+        sa.select(E).where(E.status == OPEN_EXPERIMENT_STATUS)
+        .options(orm.selectinload(E.pools).options(*_EXPERIMENT_POOL_OPTIONS))
+        .order_by(E.id)
+    ).all()
+    lone_experiments = [e for e in experiments if e.id not in planned_experiment_ids]
+
+    designs = session.scalars(board_designs_select(plan_ids).options(*_DESIGN_OPTIONS)).all()
+    designed_pool_ids = set(session.scalars(sa.select(PD.pool_id).where(PD.pool_id.is_not(None))).all())
+
+    pool_filter = sa.and_(P.experiment_id.is_(None), P.status.in_(PLACEABLE_POOL_STATUSES), P.id.not_in(designed_pool_ids) if designed_pool_ids else sa.true())
+    num_pools_total = session.scalar(sa.select(sa.func.count()).select_from(P).where(pool_filter)) or 0
+    pools = session.scalars(
+        sa.select(P).where(pool_filter)
+        .options(orm.selectinload(P.seq_request))
+        .order_by(P.id.desc())
+        .limit(REAL_POOL_LIMIT)
+    ).all()[::-1]
+
+    by_plan: dict[int, list[Card]] = {pid: [] for pid in plan_ids}
+    loose: list[Card] = []
+    for design in designs:
+        card = make_card(design)
+        if design.flow_cell_design_id is None:
+            loose.append(card)
+        else:
+            by_plan[design.flow_cell_design_id].append(card)
+
+    # pools on experiments keep their saved card (notes, to-dos) where they have one
+    experiment_pool_ids = [p.id for e in experiments for p in e.pools]
+    saved_designs = {
+        d.pool_id: d for d in session.scalars(
+            sa.select(PD).where(PD.pool_id.in_(experiment_pool_ids)).options(*_DESIGN_OPTIONS)
+        ).all()
+    } if experiment_pool_ids else {}
+
+    def experiment_cards(experiment: models.Experiment, covered: set[int | None]) -> list[Card]:
+        pools = sorted((p for p in experiment.pools if p.id not in covered), key=lambda p: p.id)
+        return [make_card(saved_designs.get(p.id) or pool_card_design(p)) for p in pools]
+
+    containers: list[Container] = []
+    for experiment in lone_experiments:
+        containers.append(Container(None, experiment, [], experiment_cards(experiment, set())))
+    for plan in plans:
+        cards = sorted(by_plan[plan.id], key=_sort_key)
+        on_experiment = experiment_cards(plan.experiment, {c.design.pool_id for c in cards}) if plan.experiment is not None else []
+        containers.append(Container(plan, plan.experiment, cards, on_experiment))
+    # experiments first, then plans, oldest first
+    containers.sort(key=lambda c: (c.experiment is None, c.experiment.id if c.experiment else 0, c.plan.id if c.plan else 0))
+
+    loose.sort(key=_sort_key)
+    pool_cards = [make_card(pool_card_design(p)) for p in pools]
+    # the next step of a request is looked up for a limited number of requests: cards with notes first
+    _add_next_steps(session, loose + [c for ct in containers for c in ct.cards] + pool_cards)
+    return Board(cards=loose, pool_cards=pool_cards, num_pools_total=num_pools_total, containers=containers, released=released)
+
+
+def _add_next_steps(session: Any, cards: list[Card]) -> None:
     reports: dict[int, tuple[str | None, str | None]] = {}
-    for card in (c for key, cs in by_column.items() if key != "done" for c in cs):
-        if card.request is None:
+    for card in cards:
+        if card.request is None or card.locked:
             continue
-        if card.request.id not in reports and len(reports) >= NEXT_STEP_LIMIT:
-            continue
-        _add_next_step(session, card, reports)
-
-    columns = [Column(c, by_column[c.key]) for c in COLUMNS if c.key != "done" or show_done]
-    return Board(columns=columns, num_done=num_done, show_done=show_done)
-
-
-def _add_next_step(session: Any, card: Card, reports: dict[int, tuple[str | None, str | None]]) -> None:
-    request = card.request
-    if request is None:
-        return
-    if request.id not in reports:
-        report = transition_status.build(session, request)
-        blocker = report.next_blockers[0].text if report.next_blockers else None
-        reports[request.id] = (report.next_title, blocker)
-    card.next_in_platform, card.blocker = reports[request.id]
+        if card.request.id not in reports:
+            if len(reports) >= NEXT_STEP_LIMIT:
+                continue
+            report = transition_status.build(session, card.request)
+            blocker = report.next_blockers[0].text if report.next_blockers else None
+            reports[card.request.id] = (report.next_title, blocker)
+        card.next_in_platform, card.blocker = reports[card.request.id]
 
 
 def load_card(session: Any, pool_design_id: int) -> Card:
     """One card, e.g. to re-render it after a small edit."""
     design = session.scalars(
-        sa.select(models.PoolDesign).where(models.PoolDesign.id == pool_design_id).options(*_OPTIONS)
+        sa.select(models.PoolDesign).where(models.PoolDesign.id == pool_design_id).options(*_DESIGN_OPTIONS)
     ).one()
-    card = Card(design, place(design), request_of(design))
-    if card.placement.column != "done":
-        _add_next_step(session, card, {})
+    card = make_card(design)
+    _add_next_steps(session, [card])
     return card
 
 
-def parse_cycles(text: str) -> tuple[int, int, int, int]:
+def parse_cycles(text: str, required: bool = True) -> tuple[int, int, int, int] | None:
     """'51-8-8-51' (or '54+10+10+51', as the lab writes it) as R1, I1, I2, R2 cycles."""
-    import re
     parts = [p for p in re.split(r"[\s\-+/,]+", text.strip()) if p]
+    if not parts and not required:
+        return None
     if len(parts) != 4 or not all(p.isdigit() for p in parts):
         raise ValueError("Cycles must be four numbers, R1-I1-I2-R2, e.g. 51-8-8-51")
     r1, i1, i2, r2 = (int(p) for p in parts)
     if max(r1, i1, i2, r2) > 1000:
         raise ValueError("Cycles must be at most 1000")
     return r1, i1, i2, r2
+
+
+WORKFLOW_GROUPS: list[tuple[str, list[C.ExperimentWorkFlow]]] = [
+    ("NovaSeq X", C.ExperimentWorkFlow.novaseq_x_workflows()),
+    ("NovaSeq 6000", C.ExperimentWorkFlow.novaseq_6k_workflows()),
+    ("MiSeq", C.ExperimentWorkFlow.miseq_workflows()),
+]
+"""Workflows offered for a plan, grouped by sequencer; any the groups miss are added under Other."""
+_grouped = {w for _, ws in WORKFLOW_GROUPS for w in ws}
+if (_other := [w for w in C.ExperimentWorkFlow.as_list() if w not in _grouped]):
+    WORKFLOW_GROUPS.append(("Other", _other))
+
+
+def plan_workflow(plan: models.FlowCellDesign) -> C.ExperimentWorkFlow | None:
+    """The workflow a plan stands for: the one with its flow cell type and lane mode (each pair has at most one).
+    None while no flow cell type is chosen, or for an old plan whose pair has no workflow."""
+    fct = plan.stored_flow_cell_type
+    if fct is None:
+        return None
+    return next((w for w in C.ExperimentWorkFlow.as_list() if w.flow_cell_type == fct and w.combined_lanes == plan.shared_lanes), None)
+
+
+def default_workflow(flow_cell_type: C.FlowCellType | None, shared_lanes: bool) -> C.ExperimentWorkFlow | None:
+    """The workflow for a flow cell type and lane mode (Standard shares lanes, XP does not), to prefill
+    the Create Experiment form."""
+    if flow_cell_type is None:
+        return None
+    matches = [w for w in C.ExperimentWorkFlow.as_list() if w.flow_cell_type == flow_cell_type]
+    matches.sort(key=lambda w: w.combined_lanes != shared_lanes)
+    return matches[0] if matches else None
+
+
+def add_to_experiment(session: Any, design: models.PoolDesign, experiment: models.Experiment) -> list[int] | None:
+    """Add the card's LIMS pool (any status) to a Draft experiment if it is on no experiment: linked as "Select pools" on
+    the experiment does (shared lanes: on every lane). With separate lanes it is also put on the lanes planned for
+    it, as "add to lane" on the experiment page does. Returns the lanes it is on, or None if it was not added."""
+    pool = design.pool
+    if pool is None or pool.experiment_id is not None:
+        return None
+    actions.link_pool_experiment(session, experiment=experiment, pool=pool)
+    num_lanes = experiment.workflow.flow_cell_type.num_lanes
+    if experiment.workflow.combined_lanes:
+        return list(range(1, num_lanes + 1))
+    lanes = sorted({lane for lane in (design.lanes or []) if 1 <= lane <= num_lanes})
+    for number in lanes:
+        lane = session.get_one(Q.lane.select(experiment_id=experiment.id, number=number))
+        actions.add_pool_to_lane(session, experiment=experiment, pool=pool, lane=lane)
+    return lanes
+
+
+@dataclass
+class PreviewRow:
+    """What creating the experiment does with one card of the plan."""
+    design: models.PoolDesign
+    added: bool
+    """Added to the experiment now (a LIMS pool on no experiment)."""
+    note: str
+    lanes: list[int]
+    """Lanes it goes on, now (added) or once it is in the LIMS and added (a design pool)."""
+    num_m_reads: float | None
+
+
+@dataclass
+class ExperimentPreview:
+    plan: models.FlowCellDesign
+    workflow: C.ExperimentWorkFlow | None
+    rows: list[PreviewRow]
+    lanes: list[tuple[int, list[PreviewRow], float]]
+    """Per lane of the workflow: the pools on it (added now, or planned for later) and the reads added now."""
+    warnings: list[str]
+
+    @property
+    def num_added(self) -> int:
+        return sum(1 for r in self.rows if r.added)
+
+
+def experiment_preview(plan: models.FlowCellDesign, workflow: C.ExperimentWorkFlow | None) -> ExperimentPreview:
+    """What creating an experiment with this workflow from the plan does with each of its pools, and which lanes
+    they go on; the same rules as add_to_experiment."""
+    workflow = workflow or plan_workflow(plan)
+    num_lanes = workflow.flow_cell_type.num_lanes if workflow else 0
+    warnings: list[str] = []
+    planned = plan_workflow(plan)
+    if workflow is not None and planned is not None and workflow != planned:
+        warnings.append(f"The plan is for {planned.label}; the experiment gets {workflow.label}")
+    rows: list[PreviewRow] = []
+    for design in sorted(plan.pool_designs, key=lambda d: (d.position is None, d.position or 0, d.id)):
+        pool = design.pool
+        num_m = reads(pool.num_m_reads_requested) if pool is not None and reads(pool.num_m_reads_requested) else reads(design.num_m_requested_reads)
+        # the lanes it goes on, now or once it is added: shared lanes every lane, else the ones planned for it
+        if workflow is None:
+            lanes = []
+        elif workflow.combined_lanes:
+            lanes = list(range(1, num_lanes + 1))
+        else:
+            lanes = sorted({lane for lane in (design.lanes or []) if 1 <= lane <= num_lanes})
+            dropped = sorted({lane for lane in (design.lanes or []) if lane > num_lanes})
+            if dropped:
+                warnings.append(f"{design.name}: lane{'s' if len(dropped) > 1 else ''} {', '.join(map(str, dropped))} not on a {workflow.flow_cell_type.label}")
+        no_lane = workflow is not None and not workflow.combined_lanes and not lanes
+        if pool is None:
+            rows.append(PreviewRow(design, False, "Not in the LIMS yet: stays planned on the flow cell", lanes, num_m))
+        elif pool.experiment_id is not None:
+            rows.append(PreviewRow(design, False, f"Already on experiment {pool.experiment.name if pool.experiment else pool.experiment_id}", [], num_m))
+        else:
+            rows.append(PreviewRow(design, True, "Added, on no lane yet: pick its lanes on the experiment page" if no_lane else "Added", lanes, num_m))
+    lane_rows: list[tuple[int, list[PreviewRow], float]] = []
+    for number in range(1, num_lanes + 1):
+        on = [r for r in rows if number in r.lanes]
+        lane_rows.append((number, on, sum((r.num_m_reads or 0.0) / len(r.lanes) for r in on if r.added)))
+    return ExperimentPreview(plan, workflow, rows, lane_rows, warnings)
+
+
+_EPS = 1e-9
+
+
+SpreadMode = Literal["fill", "even"]
+
+
+def _lane_loads(reads: dict[Any, float], lanes: dict[Any, list[int]], num_lanes: int) -> list[float]:
+    load = [0.0] * num_lanes
+    for key, numbers in lanes.items():
+        for n in numbers:
+            load[n - 1] += max(reads[key], 0.0) / len(numbers)
+    return load
+
+
+def _num_splits(lanes: dict[Any, list[int]]) -> int:
+    return sum(len(v) - 1 for v in lanes.values())
+
+
+def spread_on_lanes(reads: dict[Any, float], num_lanes: int, capacity: float, mode: SpreadMode = "fill") -> dict[Any, list[int]]:
+    """Lanes for each pool on a flow cell with separate lanes (1-based), as the platform splits reads: a pool on
+    k lanes puts reads/k on each. Biggest pools first. Both modes split as few pools as possible: a pool that fits
+    on one lane stays on one lane, a bigger one goes on as few lanes as hold it. Then:
+
+    "fill": lanes are filled up in order (a pool goes on the fullest lane that still has room), so empty lanes
+    stay free for pools still to come; fewest lanes used.
+    "even": a pool goes on the emptiest lane, so the lanes carry about the same reads; most even.
+
+    Two packings are tried (fullest-first and emptiest-first); the one splitting fewer pools wins, then the one
+    with less over capacity, then the mode's preference. When the flow cell is over capacity, what is left over
+    goes on the emptiest lanes."""
+    if num_lanes <= 0 or not reads:
+        return {}
+    order = sorted(reads, key=lambda k: (-reads[k], str(k)))
+
+    def min_lanes(r: float) -> int:
+        return min(max(1, math.ceil(r / capacity - _EPS)) if capacity > 0 else 1, num_lanes)
+
+    def pack(tight: bool) -> dict[Any, list[int]]:
+        load = [0.0] * num_lanes
+        lanes: dict[Any, list[int]] = {}
+        for key in order:
+            r = max(reads[key], 0.0)
+            chosen: list[int] | None = None
+            for k in range(min_lanes(r), num_lanes + 1):
+                room = [i for i in range(num_lanes) if load[i] + r / k <= capacity + _EPS]
+                if len(room) >= k:
+                    # tight: the fullest lanes that still have room (then the lowest numbers); else the emptiest
+                    chosen = sorted(room, key=lambda i: (-load[i], i) if tight else (load[i], i))[:k]
+                    break
+            if chosen is None:  # over capacity: as few lanes as hold it, the emptiest
+                chosen = sorted(range(num_lanes), key=lambda i: (load[i], i))[:min_lanes(r)]
+            for i in chosen:
+                load[i] += r / len(chosen)
+            lanes[key] = sorted(i + 1 for i in chosen)
+        return lanes
+
+    def score(lanes: dict[Any, list[int]]) -> tuple[int, float, float]:
+        load = _lane_loads(reads, lanes, num_lanes)
+        over = round(sum(max(0.0, x - capacity) for x in load), 6)
+        prefer = sum(1 for x in load if x > 0) if mode == "fill" else round(max(load) - min(load), 6)
+        return _num_splits(lanes), over, prefer
+
+    # ties: the packing that suits the mode, tried first
+    first, second = (pack(tight=True), pack(tight=False)) if mode == "fill" else (pack(tight=False), pack(tight=True))
+    return min(first, second, key=score)
+
+
+def open_plans(session: Any) -> list[models.FlowCellDesign]:
+    """Plans that can still become an experiment (offered in the Create Experiment form)."""
+    FCD = models.FlowCellDesign
+    return list(session.scalars(
+        sa.select(FCD).where(FCD.experiment_id.is_(None), FCD.task_status < C.TaskStatus.COMPLETED)
+        .options(orm.selectinload(FCD.pool_designs)).order_by(FCD.id)
+    ).all())

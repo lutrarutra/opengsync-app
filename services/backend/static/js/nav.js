@@ -32,6 +32,9 @@ function add_tab_scroll_arrows(tabs) {
     // re-swapped list inside an existing scroller: reuse its arrows (they look up the list on click)
     if (tabs.parentElement.classList.contains("nav-tabs-scroller")) return;
 
+    // the ⋯ menu of a customizable page tab bar (js/page-tabs.js) sits right after the list: keep it on the bar
+    const more = tabs.nextElementSibling && tabs.nextElementSibling.classList.contains("page-tabs-more") ? tabs.nextElementSibling : null;
+
     const scroller = document.createElement("div");
     scroller.className = "nav-tabs-scroller";
     tabs.parentNode.insertBefore(scroller, tabs);
@@ -51,6 +54,7 @@ function add_tab_scroll_arrows(tabs) {
         });
         scroller.appendChild(arrow);
     });
+    if (more) scroller.appendChild(more);
 }
 
 // fades the edges of .nav-tabs that hide tabs and shows scroll arrows (see modal.css); runs for initial page and htmx-swapped content

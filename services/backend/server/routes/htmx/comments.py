@@ -1,8 +1,6 @@
-from sqlalchemy import select as sa_select
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from sqlalchemy import orm
 
 from opengsync_db import models, SyncSession, queries as Q, categories as C
 
@@ -38,57 +36,5 @@ def render_comment_thread(
         raise exc.BadRequestException("At least one of seq_request_id, experiment_id, or lab_prep_id must be provided.")
 
     return responses.htmx_response(template="components/comment-thread.html", comments=comments)
-
-router.include_router(forms.models.TODOCommentForm.Router())
-
-@router.post("/edit-status", name="edit_comment_status", dependencies=[Depends(dependencies.require_insider)])
-def edit_todo_comment_status(
-    session: SyncSession = Depends(dependencies.db_session),
-    todo_comment_id: int = Query(...),
-    new_status_id: int | None = Query(None),
-) -> Response:
-    """Change the status of a TODO comment."""
-    result = session.execute(
-        sa_select(models.TODOComment).where(models.TODOComment.id == todo_comment_id)
-    )
-    todo_comment = result.scalar_one_or_none()
-    if todo_comment is None:
-        raise exc.NotFoundException("TODO Comment not found")
-
-    todo_comment.task_status = C.TaskStatus.get(new_status_id) if new_status_id is not None else None
-
-    # Re-render the full flow cell design list to reflect the change
-    stmt = Q.flow_cell_design.select(archived=False).order_by(models.FlowCellDesign.id.desc())
-    result = session.execute(
-        stmt.options(
-            orm.selectinload(models.FlowCellDesign.pool_designs).selectinload(models.PoolDesign.pool),
-            orm.selectinload(models.FlowCellDesign.comments).selectinload(models.TODOComment.author),
-        )
-    )
-    flow_cell_designs = list(result.scalars().all())
-
-    return responses.htmx_response(
-        template="components/design/flow_cell_design-list.html",
-        flow_cell_designs=flow_cell_designs,
-    )
-
-
-@router.delete("/delete", name="delete_comment", dependencies=[Depends(dependencies.require_insider)])
-def delete_todo_comment(
-    session: SyncSession = Depends(dependencies.db_session),
-    todo_comment_id: int = Query(...),
-) -> Response:
-    """Delete a TODO comment permanently."""
-    result = session.execute(
-        sa_select(models.TODOComment).where(models.TODOComment.id == todo_comment_id)
-    )
-    todo_comment = result.scalar_one_or_none()
-    if todo_comment is None:
-        raise exc.NotFoundException("TODO Comment not found")
-
-    session.delete(todo_comment)
-    return responses.htmx_response(
-        redirect=responses.url_for("design"), flash=responses.flash("Comment deleted!", "success"),
-    )
 
 router.include_router(forms.models.CommentForm.Router())

@@ -1,4 +1,5 @@
-"""Records every status change in `operation_run` / `status_change`.
+"""Records every status change in `operation_run` / `status_change`, and changes of a few measured values
+(TRACKED_VALUES: Qubit, fragment size, Bioanalyzer report) of existing records in `value_change`.
 
 Code that changes statuses runs inside an operation:
 
@@ -39,6 +40,20 @@ MODES = ("record", "warn", "strict")
 
 UNATTRIBUTED = "system.unattributed"
 MAX_TEXT = 512
+MAX_VALUE = 64
+
+TRACKED_VALUES: dict[str, dict[str, str]] = {
+    "Pool": {"qubit_concentration": "qubit_concentration", "avg_fragment_size": "avg_fragment_size", "ba_report_id": "ba_report_id"},
+    "Library": {"qubit_concentration": "qubit_concentration", "avg_fragment_size": "avg_fragment_size", "ba_report_id": "ba_report_id"},
+    "Sample": {"qubit_concentration": "qubit_concentration", "avg_fragment_size": "avg_fragment_size", "ba_report_id": "ba_report_id"},
+    "Lane": {
+        "_original_qubit_concentration": "original_qubit_concentration", "sequencing_qubit_concentration": "sequencing_qubit_concentration",
+        "_avg_fragment_size": "avg_fragment_size", "ba_report_id": "ba_report_id",
+    },
+}
+"""Model name -> {attribute -> column}: measured values whose changes are recorded with their run (when, who,
+which operation), so they can be dated. Changes outside an operation go under `system.unattributed` without a
+warning (values are not statuses: nothing to declare)."""
 
 
 class UndeclaredTransition(Exception):
@@ -177,6 +192,11 @@ def _tables():
     return OperationRun.__table__, StatusChange.__table__
 
 
+def _value_table():
+    from ..models import ValueChange
+    return ValueChange.__table__
+
+
 def _normalise(entity: Entity, value: Any) -> ExtendedEnum | None:
     if value is None:
         return None
@@ -204,6 +224,40 @@ def _collect(session: orm.Session) -> list[tuple[Entity, Any, ExtendedEnum | Non
         dst = _normalise(entity, history.added[0]) if history.added else None
         if src != dst:
             changes.append((entity, obj, src, dst))
+    return changes
+
+
+_TRACKED_BY_CLASS: dict[type, dict[str, str]] | None = None
+
+
+def _tracked_by_class() -> dict[type, dict[str, str]]:
+    global _TRACKED_BY_CLASS
+    if _TRACKED_BY_CLASS is None:
+        from .. import models
+        _TRACKED_BY_CLASS = {getattr(models, name): attrs for name, attrs in TRACKED_VALUES.items()}
+    return _TRACKED_BY_CLASS
+
+
+def _value_text(value: Any) -> str | None:
+    return None if value is None else str(value)[:MAX_VALUE]
+
+
+def _collect_values(session: orm.Session) -> list[tuple[str, int, str, str | None, str | None]]:
+    """(table, id, column, old, new) of tracked values changed on existing records."""
+    tracked = _tracked_by_class()
+    changes = []
+    for obj in session.dirty:
+        if (attrs := tracked.get(type(obj))) is None or obj in session.deleted:
+            continue
+        state = inspect(obj)
+        for attr, column in attrs.items():
+            history = state.attrs[attr].history
+            if not history.added and not history.deleted:
+                continue
+            old = _value_text(history.deleted[0]) if history.deleted else None
+            new = _value_text(history.added[0]) if history.added else None
+            if old != new:
+                changes.append((state.mapper.local_table.name, state.identity[0], column, old, new))
     return changes
 
 
@@ -252,16 +306,18 @@ def _report(session: orm.Session, message: str, key: str) -> None:
 @event.listens_for(orm.Session, "after_flush")
 def _record_status_changes(session: orm.Session, flush_context: Any) -> None:
     changes = _collect(session)
-    if not changes:
+    values = _collect_values(session)
+    if not changes and not values:
         return
 
     connection = session.connection()
     context = current(session)
     if context is None:
         location = _caller_location()
-        _report(session, f"status changed outside an operation at {location}: " + ", ".join(
-            f"{entity.name} {getattr(obj, entity.id_attr)} {_name(src)} → {_name(dst)}" for entity, obj, src, dst in changes
-        ), key=f"unattributed:{location}")
+        if changes:
+            _report(session, f"status changed outside an operation at {location}: " + ", ".join(
+                f"{entity.name} {getattr(obj, entity.id_attr)} {_name(src)} → {_name(dst)}" for entity, obj, src, dst in changes
+            ), key=f"unattributed:{location}")
         run_id = _insert_run(
             connection, operation=UNATTRIBUTED, kind=OperationKind.SYSTEM, actor_id=session.info.get(ACTOR_KEY),
             reason=f"no operation context at {location}"[:MAX_TEXT],
@@ -270,6 +326,14 @@ def _record_status_changes(session: orm.Session, flush_context: Any) -> None:
     else:
         run_id = _ensure_run(connection, context)
         details = context.details
+
+    if values:
+        connection.execute(sa.insert(_value_table()), [
+            dict(run_id=run_id, entity_type=table, entity_id=id, attribute=column, old_value=old, new_value=new)
+            for table, id, column, old, new in values
+        ])
+    if not changes:
+        return
 
     _, change_table = _tables()
     rows = []

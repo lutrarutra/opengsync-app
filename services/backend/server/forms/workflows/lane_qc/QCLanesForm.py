@@ -4,6 +4,7 @@ from fastapi import Depends, Response
 from sqlalchemy import orm
 
 from opengsync_db import models, queries as Q, SyncSession
+from opengsync_db.transitions import run_operation, lab as lab_ops
 
 from ....core import dependencies, exceptions as exc
 from ....core.context import ctx
@@ -89,14 +90,16 @@ class QCLanesForm(LaneQCWorkflowStep):
             form: QCLanesForm = Depends(QCLanesForm.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
         ) -> Response:
-            for entry in form.fields:
-                lane = session.first(Q.lane.select(id=entry.lane_id.data))
-                # Only this experiment's lanes (the access check covered this experiment only)
-                if lane is None or lane.experiment_id != form.workflow.experiment_id:
-                    raise exc.NotFoundException(f"Lane with id {entry.lane_id.data} not found in this experiment.")
-                lane.original_qubit_concentration = entry.qubit_concentration.data
-                lane.avg_fragment_size = entry.avg_fragment_size.data
-                lane.phi_x = entry.phi_x.data
-                session.save(lane)
+            # an operation, so the measurements are dated (value_change)
+            with run_operation(session, lab_ops.LANE_QC):
+                for entry in form.fields:
+                    lane = session.first(Q.lane.select(id=entry.lane_id.data))
+                    # Only this experiment's lanes (the access check covered this experiment only)
+                    if lane is None or lane.experiment_id != form.workflow.experiment_id:
+                        raise exc.NotFoundException(f"Lane with id {entry.lane_id.data} not found in this experiment.")
+                    lane.original_qubit_concentration = entry.qubit_concentration.data
+                    lane.avg_fragment_size = entry.avg_fragment_size.data
+                    lane.phi_x = entry.phi_x.data
+                    session.save(lane)
             return form.workflow.complete_to_experiment()
         return route

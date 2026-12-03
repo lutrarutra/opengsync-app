@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import orm
 
 from opengsync_db import models, queries as Q, SyncSession
+from opengsync_db.transitions import run_operation, lab as lab_ops
 
 from ....core import dependencies
 from ....core.context import ctx
@@ -82,10 +83,12 @@ class UnifiedQCLanesForm(LaneQCWorkflowStep):
             session: SyncSession = Depends(dependencies.db_session),
         ) -> Response:
             assert form.experiment is not None
-            for lane in form.experiment.lanes:
-                lane.phi_x = form.phi_x.data
-                lane.avg_fragment_size = form.avg_fragment_size.data
-                lane.original_qubit_concentration = form.qubit_concentration.data
-                session.save(lane)
+            # an operation, so the measurements are dated (value_change)
+            with run_operation(session, lab_ops.LANE_QC, subject=form.experiment):
+                for lane in form.experiment.lanes:
+                    lane.phi_x = form.phi_x.data
+                    lane.avg_fragment_size = form.avg_fragment_size.data
+                    lane.original_qubit_concentration = form.qubit_concentration.data
+                    session.save(lane)
             return form.workflow.complete_to_experiment()
         return route

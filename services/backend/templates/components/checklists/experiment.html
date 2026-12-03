@@ -47,7 +47,23 @@
             <div class="accordion-body">
                 <b>Steps:</b>
                 <ol>
+                    {% if not experiment.workflow.combined_lanes %}
+                    <li>
+                        {{
+                            modal_button(
+                                "Lane pools",
+                                url_for('lane_pools', experiment_id=experiment.id, origin='experiment'),
+                                size="fullscreen",
+                                disabled=experiment.status != C.ExperimentStatus.DRAFT or not experiment.pools,
+                                disabled_tooltip="Lanes are assigned here while the experiment is Draft" if experiment.status != C.ExperimentStatus.DRAFT else "Add pools first"
+                            )
+                        }}
+                        put the pools on lanes (by hand, or filled / spread evenly), with a barcode clash check per lane,
+                    </li>
+                    <li>or in <b>'Pools'</b>-tab, select lane(s) for each pool.</li>
+                    {% else %}
                     <li>In <b>'Pools'</b>-tab, select lane(s) for each pool.</li>
+                    {% endif %}
                 </ol>
                 {% if not lanes_assigned %}
                 <b>Pools without lane:</b>
