@@ -112,17 +112,36 @@ def is_within_root(root_dir: Path, subpath: str | Path) -> bool:
 MAX_SHARE_PATH_LENGTH = 512
 
 
+def _leaves_root(relative: str) -> bool:
+    return relative == os.pardir or relative.startswith(os.pardir + os.sep) or os.path.isabs(relative)
+
+
+def _resolve_dotdot(path: str) -> str:
+    """`path` with `..` resolved as the filesystem does (after a symlink, `..` is the target's parent, not the link's)
+    but its last name kept, so a link at the end keeps its own path, as `SharedFileBrowser._is_safe_resolving` does."""
+    head, tail = os.path.split(path.rstrip(os.sep))
+    if tail in ("", os.curdir, os.pardir):
+        return os.path.realpath(path)
+    return os.path.join(os.path.realpath(head), tail)
+
+
 def resolve_share_path(share_root: str, path: str) -> str:
-    """The real path of `path`, relative to the share root, as stored in SharePath.path.
-    Raises ValueError with the field's error message."""
+    """`path` relative to the share root, as stored in SharePath.path. Symlinks are kept, not followed: a linked file
+    or folder is shared under the link's path and serves its target, as in the Data tab. Its real path must still be
+    inside the share root. Raises ValueError with the field's error message."""
     p = os.path.join(share_root, path)
     if not os.path.exists(p):
         raise ValueError("No longer exists on the share: it was probably moved or deleted recently. Remove it and try again.")
 
-    relative = os.path.relpath(os.path.realpath(p), os.path.realpath(share_root))
-    if relative == os.pardir or relative.startswith(os.pardir + os.sep) or os.path.isabs(relative):
+    if os.pardir in Path(path).parts:
+        relative = os.path.relpath(_resolve_dotdot(p), os.path.realpath(share_root))
+    else:
+        relative = os.path.relpath(os.path.normpath(p), os.path.normpath(share_root))
+    real = os.path.relpath(os.path.realpath(p), os.path.realpath(share_root))
+    if _leaves_root(relative) or _leaves_root(real):
         raise ValueError("Path is outside of share root.")
-    if relative == os.curdir:
+    # a link to the share root would share all of it
+    if relative == os.curdir or real == os.curdir:
         raise ValueError("The share root itself cannot be shared.")
     if len(relative) > MAX_SHARE_PATH_LENGTH:
         raise ValueError(f"Path is longer than {MAX_SHARE_PATH_LENGTH} characters.")

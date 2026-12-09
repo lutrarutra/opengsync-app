@@ -356,10 +356,11 @@ For example, a token with the paths `BSF_PROJECTS/P123_Smith/fastq` and `BSF_SEQ
 
 ### Symlinks
 
-- A symlink is followed as long as its target is inside the share root. It is shown under the link's own name.
-- A symlink is hidden if its **target** is excluded by `.ngsignore`, even when the link's own path is not.
-- **A file symlink inside a shared folder exposes its target, even when the target is outside the token's share paths.** Anything in the share root can be reached this way, so don't leave links to other projects' data inside shared folders.
-- A folder symlink that points outside the token's share paths is inconsistent: its contents are listed, but downloading them returns 404.
+- Paths are seen from the link's side. A symlink is followed as long as its target is inside the share root, and it and everything below it are shown under the link's own path, never the target's. Downloads get the target's content (nginx follows the link), under the link's name.
+- This holds for share paths and data paths too: sharing or linking a symlink (from the file browser, **Manage data**, **Assign** or the API) stores the link's path, and the Data tab, share links, WebDAV, rclone, wget and zip downloads all show it there. Share links and API data paths created before links were kept hold the target's path (the link was followed when they were added) and keep showing it; add them again to get the link's path.
+- A symlink is hidden if its **target** is excluded by `.ngsignore`, even when the link's own path is not; rules above the link's own path apply as well.
+- **A symlink inside a shared folder exposes its target, even when the target is outside the token's share paths**, for file and folder links alike. Anything in the share root can be reached this way, so don't leave links to other projects' data inside shared folders.
+- A link to the share root, or to a folder above itself, is never followed (it would list the same folders at every depth), and can't be shared.
 - An absolute symlink must resolve inside the containers, i.e. under `/share/...`. Links to host paths such as `/nobackup/...` are broken inside the containers and are hidden. Relative links avoid this.
 
 ## Hidden files
@@ -653,7 +654,6 @@ Notes on `release_project_data`:
 ## Known quirks
 
 - **`..` in paths:** paths containing `..` return 404 from nginx, even when they point at a visible file (see [How downloads are served](#how-downloads-are-served)).
-- **Folder symlinks** that point outside the token's share paths list their contents, but downloads from them return 404, and zip downloads leave their files out.
 - **Junk filter** matches prefixes, so `.hidden*` and `.ignored*` names are hidden too (see [OS junk files](#os-junk-files)).
 
 ## Code

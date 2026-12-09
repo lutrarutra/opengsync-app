@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+import posixpath
 
 import mimetypes
 from email.utils import formatdate
@@ -46,7 +47,8 @@ def get_share_path(real_path: str) -> Path | None:
     key_value = list(_share_path_mapping().items())
     key_value.sort(key=lambda x: len(x[1]), reverse=True)
 
-    rp = Path(real_path).resolve()
+    # not resolved: a host path, which may not exist here (resolve_share_path)
+    rp = Path(real_path)
 
     for key, prefix in key_value:
         if rp.is_relative_to(prefix):
@@ -75,7 +77,10 @@ def get_real_path(share_path: str) -> str | None:
 
 
 def resolve_share_path(path: str, path_type: C.DataPathType) -> tuple[str, C.DataPathType]:
-    path = Path(path).resolve().as_posix()
+    """The share-root relative path stored for `path`, a host path under a `share_path_mapping` prefix. Symlinks are
+    kept, not followed: a linked file or folder is stored under the link's path (its real path must be inside the share)."""
+    # normalized, not resolved: the host's symlinks can't be followed here, and those on the share are kept
+    path = posixpath.normpath(path)
 
     if not Path(path).is_absolute():
         raise exc.BadRequestException(f"Path '{path}' is not an absolute path.")
@@ -91,9 +96,12 @@ def resolve_share_path(path: str, path_type: C.DataPathType) -> tuple[str, C.Dat
         )
 
     try:
-        p.resolve().relative_to(share_root.resolve())
+        real_relative = p.resolve().relative_to(share_root.resolve())
     except ValueError:
         raise exc.BadRequestException(f"Path '{path}' is outside of share root.")
+    # a link to the share root would share all of it
+    if not real_relative.parts:
+        raise exc.BadRequestException(f"Path '{path}' points to the share root, which cannot be shared.")
 
     if p.is_dir() and path_type != C.DataPathType.DIRECTORY:
         raise exc.BadRequestException(f"Path '{path}' is a directory, but path type is not DIRECTORY.")
