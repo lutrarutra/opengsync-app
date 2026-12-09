@@ -204,9 +204,6 @@ services:
             # directory must exist and be owned by uid/gid 70 (postgres in the
             # Alpine image).
             - ${PGBACKREST_REPO_DIR:?set PGBACKREST_REPO_DIR to the host directory for pgBackRest backups}:/var/lib/pgbackrest
-            # Legacy `cp` WAL archive, no longer written to. Remove (and the volume)
-            # once the first pgBackRest full backup is older than 31 days.
-            - postgres_archive:/var/lib/postgresql/archive
         healthcheck:
             test: ["CMD", "pg_isready", "-d", "${POSTGRES_DB}", "-U", "${POSTGRES_USER}"]
             interval: 10s
@@ -243,6 +240,3 @@ volumes:
     postgres_data:
         external: true
         name: opengsync-prod_postgres_data
-    postgres_archive:
-        external: true
-        name: opengsync-prod_postgres_archive

@@ -209,19 +209,38 @@ def test_unpooled_libraries_request_is_received_once_all_libraries_are_stored(
     assert _reload(session, seq_request).status == C.SeqRequestStatus.SAMPLES_RECEIVED
 
 
-def test_qc_only_request_moves_libraries_to_qc_pending(
+def test_qc_only_request_stores_libraries(
     client: TestClient, session: SyncSession, user, insider_token: str,
 ):
-    """FastAPI-only branch; legacy had no QC-only handling here."""
+    """FastAPI-only branch; legacy had no QC-only handling here. QC_PENDING is set by adding to a QC prep."""
     seq_request = _request(session, user, C.SubmissionType.QC_ONLY)
     first, second = _library(session, user, seq_request), _library(session, user, seq_request)
     session.commit()
 
-    post_form(client, PATH, _payload(libraries=[first, second]), token=insider_token)
+    post_form(client, PATH, _payload(libraries=[first]), token=insider_token)
+    assert _reload(session, seq_request).status == C.SeqRequestStatus.ACCEPTED
+
+    post_form(client, PATH, _payload(libraries=[second]), token=insider_token)
 
     assert _reload(session, seq_request).status == C.SeqRequestStatus.SAMPLES_RECEIVED
-    assert _reload(session, first).status == C.LibraryStatus.QC_PENDING
-    assert _reload(session, second).status == C.LibraryStatus.QC_PENDING
+    assert _reload(session, first).status == C.LibraryStatus.STORED
+    assert _reload(session, second).status == C.LibraryStatus.STORED
+
+
+def test_qc_only_library_already_in_qc_prep_keeps_its_status(
+    client: TestClient, session: SyncSession, user, insider_token: str,
+):
+    seq_request = _request(session, user, C.SubmissionType.QC_ONLY)
+    library = _library(session, user, seq_request)
+    library.status = C.LibraryStatus.QC_PENDING
+    session.commit()
+
+    post_form(client, PATH, _payload(libraries=[library]), token=insider_token)
+
+    library = _reload(session, library)
+    assert library.status == C.LibraryStatus.QC_PENDING
+    assert library.timestamp_stored_utc is not None
+    assert _reload(session, seq_request).status == C.SeqRequestStatus.SAMPLES_RECEIVED
 
 
 # ── Invalid input ───────────────────────────────────────────────────────────

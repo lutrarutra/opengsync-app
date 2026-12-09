@@ -50,17 +50,22 @@ def lab_prep_page(
             break
         
     checklist = lab_prep.get_checklist()
-    steps = [
-        checklist["libraries_added"],
-        checklist["library_fragment_sizes_measured"],
-        checklist["libraries_indexed"],
-        checklist["libraries_pooled"],
-        checklist["protocols_selected"],
-        checklist["lab_prep_completed"],
-        checklist["oligo_mux_annotated"],
-        checklist["flex_mux_annotated"],
-        checklist["on_chip_mux_annotated"],
-    ] 
+    if lab_prep.is_qc:
+        # QC: no pooling or indexing, only libraries and the prep table are needed
+        can_be_completed = bool(checklist["libraries_added"] and checklist["prep_table_submitted"])
+        steps = [checklist["libraries_added"], checklist["prep_table_submitted"], checklist["lab_prep_completed"]]
+    else:
+        steps = [
+            checklist["libraries_added"],
+            checklist["library_fragment_sizes_measured"],
+            checklist["libraries_indexed"],
+            checklist["libraries_pooled"],
+            checklist["protocols_selected"],
+            checklist["lab_prep_completed"],
+            checklist["oligo_mux_annotated"],
+            checklist["flex_mux_annotated"],
+            checklist["on_chip_mux_annotated"],
+        ]
     steps_completed = sum(1 for item in steps if item)
 
     return responses.html_response(

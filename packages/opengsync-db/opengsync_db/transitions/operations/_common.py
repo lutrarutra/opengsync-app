@@ -16,6 +16,8 @@ OPEN_LIBRARY = frozenset([LB.ACCEPTED, LB.PREPARING, LB.STORED, LB.POOLED])
 """Libraries with lab or sequencing work ahead (status worker); DRAFT/SUBMITTED/QC_PENDING are not counted."""
 SEQUENCED_LIBRARY = frozenset([LB.SEQUENCED, LB.SHARED, LB.ARCHIVED])
 FINISHED_LIBRARY = frozenset([LB.SHARED, LB.FAILED, LB.REJECTED, LB.ARCHIVED])
+QC_REVERT_LIBRARY = frozenset([LB.STORED, LB.ACCEPTED])
+"""Where a QC_PENDING library goes when it leaves a QC prep: STORED if it was received, else ACCEPTED."""
 EXPERIMENT_DONE = frozenset([EX.SEQUENCED, EX.DEMULTIPLEXED, EX.ARCHIVED])
 
 

@@ -1,12 +1,13 @@
 """Library prep, pooling, pool handling and QC measurements."""
 from ._common import *  # noqa: F401,F403
-from ._common import collect
+from ._common import collect, QC_REVERT_LIBRARY
 
 _PREPARING = rules.StatusIn(frozenset([PR.PREPARING]))
 
 ADD_LIBRARIES = operation(
     "prep.add_libraries", "Add libraries to lab prep", K.ACTION, E.LAB_PREP,
     effect(E.LIBRARY, below(LB.PREPARING), LB.PREPARING, via="libraries"),
+    effect(E.LIBRARY, LB.qc_prep_addable(), LB.QC_PENDING, via="libraries", when="QC prep; QC-only libraries only"),
     guard=_PREPARING,
     where=[B + "forms/actions/LibraryPrepAction.py", DB + "core/actions.py:add_libraries_to_prep"],
 )
@@ -14,8 +15,17 @@ ADD_LIBRARIES = operation(
 REMOVE_LIBRARY = operation(
     "prep.remove_library", "Remove library from lab prep", K.ACTION, E.LAB_PREP,
     effect(E.LIBRARY, LB.PREPARING, LB.ACCEPTED, via="libraries"),
+    effect(E.LIBRARY, LB.QC_PENDING, QC_REVERT_LIBRARY, via="libraries", when="QC prep; STORED if received, else ACCEPTED"),
     guard=_PREPARING,
     where=[B + "routes/htmx/lab_preps.py:remove_library_from_prep", DB + "core/actions.py:remove_library_from_prep"],
+)
+
+DELETE = operation(
+    "prep.delete", "Delete lab prep", K.ACTION, E.LAB_PREP,
+    effect(E.LIBRARY, LB.QC_PENDING, QC_REVERT_LIBRARY, via="libraries", when="QC prep; STORED if received, else ACCEPTED"),
+    guard=_PREPARING,
+    where=[B + "routes/htmx/lab_preps.py:delete_lab_prep", DB + "core/actions.py:delete_lab_prep"],
+    gap="libraries of other preps keep PREPARING",
 )
 
 UPLOAD_TABLE = operation(
@@ -46,16 +56,22 @@ COMPLETE = operation(
     effect(E.POOL, below(PL.STORED), PL.STORED, via="pools"),
     effect(E.SEQ_REQUEST, ANY, RQ.PREPARED, via="libraries.seq_request", when="all libraries of the request ≥ POOLED",
            gap="no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back"),
+    effect(E.LIBRARY, LB.QC_PENDING, LB.QC_COMPLETED, via="libraries", when="QC prep"),
+    effect(E.SEQ_REQUEST, ANY, RQ.FINISHED, via="libraries.seq_request",
+           when="QC prep: QC-only request whose libraries are all QC_COMPLETED, FAILED, REJECTED, ARCHIVED or REMOVED"),
     effect(E.LAB_PREP, ANY, PR.COMPLETED),
     guard=_PREPARING,
-    where=[B + "routes/htmx/lab_preps.py:complete_lab_prep"],
+    where=[B + "routes/htmx/lab_preps.py:complete_lab_prep", DB + "core/actions.py:complete_qc_prep"],
 )
 
 UNCOMPLETE = operation(
     "prep.uncomplete", "Reopen lab prep", K.ACTION, E.LAB_PREP,
     effect(E.LAB_PREP, ANY, PR.PREPARING),
+    effect(E.LIBRARY, LB.QC_COMPLETED, LB.QC_PENDING, via="libraries", when="QC prep"),
+    effect(E.SEQ_REQUEST, RQ.FINISHED, [RQ.SAMPLES_RECEIVED, RQ.ACCEPTED], via="libraries.seq_request",
+           when="QC prep: QC-only request; SAMPLES_RECEIVED if all libraries were received"),
     guard=rules.StatusIn(frozenset([PR.COMPLETED])),
-    where=[B + "routes/htmx/lab_preps.py:uncomplete_lab_prep"],
+    where=[B + "routes/htmx/lab_preps.py:uncomplete_lab_prep", DB + "core/actions.py:uncomplete_qc_prep"],
 )
 
 MERGE_POOLS = operation(

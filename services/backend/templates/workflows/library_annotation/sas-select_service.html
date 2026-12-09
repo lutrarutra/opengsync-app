@@ -153,7 +153,7 @@
             </div>
             <div class="tab-pane fade" id="form-tab-form-assay" role="tabpanel" tabindex="2">
                 <ul>
-                    {% for service_type in C.ServiceType.as_list() %}
+                    {% for service_type in C.ServiceType.library_services() %}
                     <li><b>{{ service_type.label }}</b> {% if service_type.platform %}<span class="desc">{{ service_type.platform }}</span>{% endif %}</li>
                     Library Types:
                     <ul class="h-list" style="width: 60%; padding-left: 15px;">
@@ -227,7 +227,7 @@
     // (e.g. navigating back), and top-level const declarations would collide.
     (function() {
         const assays = {
-            {% for service_type in C.ServiceType.as_list() %}
+            {% for service_type in C.ServiceType.library_services() %}
             {{ service_type.id }}: {
                 optional_library_types: [{% for library_type in service_type.optional_library_types %}{{ library_type.id }}, {% endfor %}],
                 oligo_multiplexing: {{ "true" if service_type.oligo_multiplexing else "false" }},

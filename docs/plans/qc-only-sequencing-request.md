@@ -1,5 +1,16 @@
 # QC-only sequencing request type
 
+> **Update 2026-12-09: QC is done in QC lab preps.** Sections 3-4 below are superseded:
+> - Receipt sets QC-only libraries to `STORED` and the request to `SAMPLES_RECEIVED`.
+> - Technicians create a lab prep with service **QC** (any checklist), named `QC####` with its own counter.
+>   Its checklist has three steps: add libraries, submit the prep table, complete.
+> - Adding a library to a QC prep sets `QC_PENDING`. Only libraries of QC-only requests can be added (stored
+>   ones by default, accepted or draft ones too); normal preps no longer take QC-only libraries.
+> - Completing the prep sets `QC_COMPLETED`. A QC-only request becomes `FINISHED` (not `ARCHIVED`) once all its
+>   libraries are `QC_COMPLETED`, `FAILED`, `REJECTED`, `ARCHIVED` or `REMOVED`.
+> - Removing a library or deleting the prep sends `QC_PENDING` back to `STORED` (`ACCEPTED` if never received);
+>   reopening a completed QC prep reverses the completion.
+
 ## Goal
 
 Add a fourth sequencing request type for libraries submitted for quality control only. QC-only must be unmistakable in request creation and request views, must not enter sequencing/preparation workflows, and must use library-level QC statuses after receipt:

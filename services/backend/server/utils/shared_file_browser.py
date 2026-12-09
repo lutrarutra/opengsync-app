@@ -51,19 +51,22 @@ class SharedFileBrowser:
         root_dir: Path,
         shared_paths: Iterable[str],
         cache_key: str,
-        allow_symlink_traversal: bool = True,
         redis: RedisClient | None = None,
     ):
-        """`cache_key` must change whenever `shared_paths` does: cached listings and safety checks are stored under it."""
+        """`cache_key` must change whenever `shared_paths` does: cached listings and safety checks are stored under it.
+
+        Paths are seen from the links' side: a shared path that is a symlink, or lies below one, is listed and served
+        under its own path, not its target's, and downloads get the target's content (nginx follows the link).
+        Real paths are only checked to stay inside `root_dir` (`_is_safe`).
+        """
         # realpaths cached per worker in prod (share_ignore.PROCESS_CACHE_TTL): each one is an lstat per component on sshfs
         self.root_dir = Path(cached_realpath(os.fspath(root_dir)))
         self.cache_key = cache_key
         self.redis = redis
-        self.shared_paths = [Path(cached_realpath(os.fspath(self.root_dir / shared_path))) for shared_path in shared_paths]
+        # not resolved: a symlinked data path keeps the link's path
+        self.shared_paths = [Path(os.path.normpath(self.root_dir / shared_path)) for shared_path in shared_paths]
         self.ignore = ShareIgnore(self.root_dir)
         self._cycle_dirs: dict[str, bool] = {}
-        # allows relative symlink traversal upstream of shared paths, but not outside of root_dir
-        self.allow_symlink_traversal = allow_symlink_traversal
 
     @classmethod
     def for_share_token(
@@ -373,25 +376,33 @@ class SharedFileBrowser:
             return False
         return self._dir_passes_through_cycle(full_path.parent) or self._is_cycle_link(full_path, is_link=is_link)
 
+    def _real_path(self, full_path: Path, is_link: bool) -> Path:
+        """Where `full_path` really is: a link's target, otherwise its folder's real path (cached per folder) plus its name."""
+        if is_link:
+            return Path(os.path.realpath(full_path))
+        return Path(self.ignore._real_dir(os.fspath(full_path.parent))) / full_path.name
+
     def _is_safe(self, full_path: Path, is_dir: bool | None = None, is_link: bool | None = None) -> bool:
-        """Check if the full path is safe and doesn't escape root_dir. Pass `is_dir`/`is_link` when known: each saves
-        a stat, which is a round trip on a network mount."""
+        """Whether `full_path`, as the share shows it (symlinks not followed), may be listed and served: it is a
+        shared path, lies below one or is a folder above one, and its real path stays inside root_dir. The real path
+        is checked for every path, not only links: below a symlinked folder, a plain file's real path is elsewhere.
+        Pass `is_dir`/`is_link` when known: each saves a stat, which is a round trip on a network mount."""
         try:
             if not full_path.is_relative_to(self.root_dir):
+                return False
+            if not any(
+                full_path.is_relative_to(shared_path) or shared_path.is_relative_to(full_path)
+                for shared_path in self.shared_paths
+            ):
                 return False
             if is_link is None:
                 is_link = full_path.is_symlink()
             if self._is_cycle_link(full_path, is_link=is_link):
                 return False
-            if self.allow_symlink_traversal and is_link:
-                abs_path = full_path.resolve()
-                if not abs_path.is_relative_to(self.root_dir):
-                    return False
-            for shared_path in self.shared_paths:
-                if full_path.is_relative_to(shared_path) or shared_path.is_relative_to(full_path):
-                    return not self.ignore.is_ignored(full_path, is_dir=is_dir, is_link=is_link)
-            return False
-        except (ValueError, RuntimeError):
+            if not self._real_path(full_path, is_link).is_relative_to(self.root_dir):
+                return False
+            return not self.ignore.is_ignored(full_path, is_dir=is_dir, is_link=is_link)
+        except (ValueError, RuntimeError, OSError):
             return False
 
     def is_safe(self, subpath: Path) -> bool:
@@ -407,12 +418,7 @@ class SharedFileBrowser:
             # checked before resolving: shared/self/self/sub resolves to shared/sub
             if self._passes_through_cycle(full_path, is_link=is_link):
                 return False
-            if is_link and self.allow_symlink_traversal:
-                return self._is_safe(full_path, is_link=True)
-            if is_link:
-                return self._is_safe(full_path.resolve())
-            # not a link: its real path is its folder's real path plus its name
-            return self._is_safe(Path(self.ignore._real_dir(os.fspath(full_path.parent))) / full_path.name, is_link=False)
+            return self._is_safe(full_path, is_link=is_link)
         except (ValueError, RuntimeError, OSError):
             return False
 
@@ -422,7 +428,11 @@ class SharedFileBrowser:
             return False
         if full_path.is_relative_to(self.root_dir) and self._passes_through_cycle(full_path):
             return False
-        if not full_path.is_symlink() or not self.allow_symlink_traversal:
+        # `..` is resolved as the filesystem does (after following the links before it), not lexically: a/../b/link
+        # is b/link, which must not pass as a path below a shared `a`. A link at the end keeps its own name.
+        if full_path.is_symlink():
+            full_path = full_path.parent.resolve() / full_path.name
+        else:
             full_path = full_path.resolve()
         return self._is_safe(full_path)
 

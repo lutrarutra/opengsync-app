@@ -56,10 +56,10 @@ STORE_LIBRARIES = Step(
     _request_reached(RQ.SAMPLES_RECEIVED),
 )
 QC = Step(
-    "qc", "Library QC", ("manual.edit_library",),
-    rules.ChildrenNone(R.REQUEST_LIBRARIES, frozenset([LB.QC_PENDING])),
+    "qc", "Library QC", ("prep.add_libraries", "prep.complete"),
+    rules.ChildrenAll(R.REQUEST_LIBRARIES, LB.qc_done()) | rules.StatusIn(_DONE_REQUEST),
 )
-QC_ARCHIVE = Step("archive", "Archive", ("request.archive",), rules.StatusIn(frozenset([RQ.ARCHIVED])))
+QC_FINISH = Step("finish", "Finished", ("prep.complete",), rules.StatusIn(_DONE_REQUEST))
 _IS_RESEQ = rules.Predicate(
     "request has open re-sequenced libraries next to sequenced ones", lambda session, req: is_reseq(session, req),
 )
@@ -86,8 +86,9 @@ UNPOOLED_LIBRARIES = Route(
 )
 QC_ONLY = Route(
     "qc_only", "QC only", E.SEQ_REQUEST, _type(SubmissionType.QC_ONLY),
-    (SUBMIT, REVIEW, STORE_LIBRARIES, QC, QC_ARCHIVE),
-    doc="QC_COMPLETED is only set by hand until the QC workflow exists (docs/plans/qc-only-sequencing-request.md).",
+    (SUBMIT, REVIEW, STORE_LIBRARIES, QC, QC_FINISH),
+    doc="Libraries are QC'd in QC lab preps (service QC): adding them sets QC_PENDING, completing the prep sets "
+        "QC_COMPLETED and finishes the request once no library needs QC any more.",
 )
 RESEQ = Route(
     "reseq", "Re-sequencing", E.SEQ_REQUEST, _IS_RESEQ,

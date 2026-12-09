@@ -4,7 +4,7 @@ from sqlalchemy import sql
 from ..models import Library, Sample, links, Pool, User, SeqRequest, LibraryIndex
 from ..categories import (
     LibraryType, LibraryStatus, GenomeRef, ServiceType, IndexType, MUXType,
-    AccessLevel, SeqRequestStatus, BarcodeOrientation
+    AccessLevel, SeqRequestStatus, BarcodeOrientation, SubmissionType
 )
 from ..core import utils
 
@@ -125,6 +125,7 @@ def select(
     pool_id: int | None = None,
     lab_prep_id: int | None = None,
     in_lab_prep: bool | None = None,
+    qc_only: bool | None = None,
     project_id: int | None = None,
     type_in: list[LibraryType] | None = None,
     status_in: list[LibraryStatus] | None = None,
@@ -147,6 +148,7 @@ def select(
         pool_id=pool_id,
         lab_prep_id=lab_prep_id,
         in_lab_prep=in_lab_prep,
+        qc_only=qc_only,
         project_id=project_id,
         type_in=type_in,
         status_in=status_in,
@@ -173,6 +175,7 @@ def where_clauses(
     pool_id: int | None = None,
     lab_prep_id: int | None = None,
     in_lab_prep: bool | None = None,
+    qc_only: bool | None = None,
     project_id: int | None = None,
     type_in: list[LibraryType] | None = None,
     status_in: list[LibraryStatus] | None = None,
@@ -238,6 +241,12 @@ def where_clauses(
             clauses.append(Library.lab_prep_id != None)  # noqa
         else:
             clauses.append(Library.lab_prep_id == None)  # noqa
+    if qc_only is not None:
+        # Library belongs to a QC-only request (True) or to any other request type (False)
+        is_qc_request = sa.select(1).where(
+            SeqRequest.id == Library.seq_request_id, SeqRequest.submission_type == SubmissionType.QC_ONLY,
+        ).correlate_except(SeqRequest).exists()
+        clauses.append(is_qc_request if qc_only else ~is_qc_request)
     if type_in is not None:
         clauses.append(Library.type.in_(type_in))
     if barcode_orientation_in is not None:

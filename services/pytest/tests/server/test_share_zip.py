@@ -314,8 +314,8 @@ def test_retargeted_symlink_is_rechecked_without_the_cache(share_root: Path, tmp
 
 
 def test_symlinks_inside_the_root_behave_like_single_downloads(share_root: Path):
-    """docs/file-share.md#symlinks: a file link inside a shared folder serves its target from anywhere in the
-    share root; the files of a folder link pointing outside the token's paths are listed but not served."""
+    """docs/file-share.md#symlinks: a file or folder link inside a shared folder serves its target from anywhere
+    in the share root, under the link's path."""
     shared = share_root / "shared"
     (shared / "file-link.txt").symlink_to("../unshared.txt")
     (shared / "folder-link").symlink_to("../other", target_is_directory=True)
@@ -324,8 +324,8 @@ def test_symlinks_inside_the_root_behave_like_single_downloads(share_root: Path)
     names = _names(share_zip.build_manifest(browser))
 
     assert "shared/file-link.txt" in names
-    assert "shared/folder-link/other.txt" not in names
-    assert ("shared/folder-link/other.txt" in names) == (browser.get_file(Path("shared/folder-link/other.txt")) is not None)
+    assert "shared/folder-link/other.txt" in names
+    assert browser.get_file(Path("shared/folder-link/other.txt")) is not None
     assert "shared/inner-link/child.txt" in names  # a folder link inside the share is followed, like WebDAV
     assert_list_invariants(share_zip.build_manifest(browser).body, share_root, ["shared"])
 

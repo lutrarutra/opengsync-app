@@ -49,11 +49,34 @@ class LabPrep(Base):
     # Libraries already sequenced or only going through QC need no pool
     CHECKLIST_NO_POOL_LIBRARY_STATUSES = (LibraryStatus.SEQUENCED, LibraryStatus.SHARED, LibraryStatus.QC_PENDING, LibraryStatus.QC_COMPLETED)
 
+    @property
+    def is_qc(self) -> bool:
+        """A QC prep: libraries are only quality-controlled, never pooled for sequencing."""
+        return self.service_type == ServiceType.QC
+
+    @property
+    def prefix(self) -> str:
+        """Name prefix: "QC" for QC preps, else the checklist's letter."""
+        return LabPrep.prefix_for(self.checklist_type, self.service_type)
+
+    @staticmethod
+    def prefix_for(checklist_type: LabChecklistType, service_type: ServiceType) -> str:
+        return "QC" if service_type == ServiceType.QC else checklist_type.identifier
+
     def get_checklist(self) -> dict:
         if orm.object_session(self) is None:
             raise orm.exc.DetachedInstanceError("Session must be open for checklist")
         
         libraries_added = len(self.libraries) > 0
+
+        if self.is_qc:
+            # QC: add libraries -> submit prep table -> complete
+            prep_table_submitted = True if self.prep_file is not None else (False if libraries_added else None)
+            return {
+                "libraries_added": libraries_added,
+                "prep_table_submitted": prep_table_submitted,
+                "lab_prep_completed": self.status >= PrepStatus.COMPLETED if (libraries_added and prep_table_submitted) else None,
+            }
 
         # Failed/rejected/archived/removed libraries need no further work and never block a step
         active_libraries = [library for library in self.libraries if library.status not in LabPrep.CHECKLIST_SKIPPED_LIBRARY_STATUSES]
@@ -418,7 +441,7 @@ class LabPrep(Base):
     
     @property
     def identifier(self) -> str:
-        return f"{self.checklist_type.identifier}{self.prep_number:04d}"
+        return f"{self.prefix}{self.prep_number:04d}"
     
     @property
     def display_name(self) -> str:

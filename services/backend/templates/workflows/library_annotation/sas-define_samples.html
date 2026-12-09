@@ -46,7 +46,7 @@
     </div>
     <script>
         var assays = {
-            {% for service_type in C.ServiceType.as_list() %}
+            {% for service_type in C.ServiceType.library_services() %}
             {{ service_type.id }}: {
                 optional_library_types: [
                     {% for library_type in service_type.optional_library_types %}

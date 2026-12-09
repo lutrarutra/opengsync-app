@@ -110,7 +110,7 @@ def __find_sequenced_seq_requests(q):
 
 # Libraries that still have lab/sequencing work ahead of them. DRAFT/SUBMITTED are not counted,
 # so a customer drafting a new request does not re-open a project before staff accept it.
-# QC_PENDING is not counted either: QC_COMPLETED is never set, so QC-only work would re-open forever.
+# QC_PENDING is not counted either: QC is tracked by the QC lab prep, which finishes QC-only requests itself.
 OPEN_LIBRARY_STATUSES = [
     C.LibraryStatus.ACCEPTED,
     C.LibraryStatus.PREPARING,

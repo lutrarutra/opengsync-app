@@ -257,9 +257,9 @@ def test_data_tab_rechecks_symlink_retargeted_after_association(
     link.symlink_to(run, target_is_directory=True)
     response = _associate(client, bioinformatician_token, project, "shared/latest")
     assert response.status_code == 204
-    # the data tab lists the link's target
-    assert "shared/run1" in _data_tab(client, user_token, project, "browse").text
-    assert "report.txt" in _data_tab(client, user_token, project, "browse", "shared/run1").text
+    # the data tab lists the link under its own path, not its target's
+    assert "shared/latest" in _data_tab(client, user_token, project, "browse").text
+    assert "report.txt" in _data_tab(client, user_token, project, "browse", "shared/latest").text
 
     link.unlink()
     link.symlink_to(layout.tmp / "outside-dir", target_is_directory=True)

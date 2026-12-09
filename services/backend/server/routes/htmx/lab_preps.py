@@ -82,8 +82,11 @@ def uncomplete_lab_prep(
     lab_prep = session.get_one(Q.lab_prep.select(id=lab_prep_id))
     if lab_prep.status != C.PrepStatus.COMPLETED:
         raise exc.BadRequestException("Only completed preps can be uncompleted.")
-    with run_operation(session, lab_ops.UNCOMPLETE, subject=lab_prep):
-        lab_prep.status = C.PrepStatus.PREPARING
+    if lab_prep.is_qc:
+        actions.uncomplete_qc_prep(session, lab_prep=lab_prep)
+    else:
+        with run_operation(session, lab_ops.UNCOMPLETE, subject=lab_prep):
+            lab_prep.status = C.PrepStatus.PREPARING
 
     return responses.htmx_response(
         redirect=request.url_for("lab_prep_page", lab_prep_id=lab_prep.id),
@@ -105,7 +108,7 @@ def delete_lab_prep(
             flash=responses.flash("Cannot delete completed prep.", "warning"),
         )
 
-    session.delete(lab_prep)
+    actions.delete_lab_prep(session, lab_prep=lab_prep)
     return responses.htmx_response(
         redirect=request.url_for("lab_preps_page"),
         flash=responses.flash("Lab prep deleted!", "success"),
@@ -388,12 +391,28 @@ def complete_lab_prep(
         ],
     )
 
+    if lab_prep.is_qc:
+        if lab_prep.status != C.PrepStatus.PREPARING:
+            raise exc.BadRequestException("Lab prep is already completed.")
+        if not lab_prep.libraries or lab_prep.prep_file is None:
+            raise exc.BadRequestException("Add libraries and submit the prep table before completing the QC prep.")
+        finished = actions.complete_qc_prep(session, lab_prep=lab_prep)
+        message = "QC prep completed!"
+        if finished:
+            message += f" Finished request(s): {', '.join(seq_request.name for seq_request in finished)}."
+        return responses.htmx_response(
+            redirect=request.url_for("lab_prep_page", lab_prep_id=lab_prep.id),
+            flash=responses.flash(message, "success"),
+        )
+
     with run_operation(session, lab_ops.COMPLETE, subject=lab_prep):
         for pool in lab_prep.pools:
             if pool.status < C.PoolStatus.STORED:
                 pool.status = C.PoolStatus.STORED
 
         for library in lab_prep.libraries:
+            if library.seq_request.submission_type == C.SubmissionType.QC_ONLY:
+                continue  # QC-only requests are never prepared for sequencing
             is_prepared = all(
                 sr_lib.status >= C.LibraryStatus.POOLED
                 for sr_lib in library.seq_request.libraries

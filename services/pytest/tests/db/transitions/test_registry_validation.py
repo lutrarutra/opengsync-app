@@ -62,12 +62,12 @@ def test_effect_cannot_set_null():
 def test_unreachable_status_without_annotation():
     bare = Entity("library", "Library", "Library", LB)  # no manual_only / unused annotations
     problems = Registry(_all_ops(), routes.ROUTES, entities=[bare]).problems(resolve_relations=False)
-    for status in (LB.ARCHIVED, LB.REMOVED, LB.QC_COMPLETED):
+    for status in (LB.ARCHIVED, LB.REMOVED):
         assert f"Library {status.name} is set by no operation; declare it or list it in manual_only/unused" in problems
 
 
 def test_annotated_status_that_is_reachable():
-    annotated = Entity("library", "Library", "Library", LB, manual_only=frozenset([LB.POOLED, LB.ARCHIVED, LB.REMOVED, LB.QC_COMPLETED]))
+    annotated = Entity("library", "Library", "Library", LB, manual_only=frozenset([LB.POOLED, LB.ARCHIVED, LB.REMOVED]))
     problems = Registry(_all_ops(), routes.ROUTES, entities=[annotated]).problems(resolve_relations=False)
     assert "Library POOLED is listed as manual_only/unused but set by an operation" in problems
 
