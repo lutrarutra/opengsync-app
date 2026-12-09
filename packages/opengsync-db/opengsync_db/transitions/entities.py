@@ -16,7 +16,7 @@ SAMPLE = Entity(
 )
 LIBRARY = Entity(
     "library", "Library", "Library", LibraryStatus, plural="Libraries",
-    manual_only=frozenset([LibraryStatus.ARCHIVED, LibraryStatus.REMOVED, LibraryStatus.QC_COMPLETED]),
+    manual_only=frozenset([LibraryStatus.ARCHIVED, LibraryStatus.REMOVED]),
 )
 POOL = Entity(
     "pool", "Pool", "Pool", PoolStatus,

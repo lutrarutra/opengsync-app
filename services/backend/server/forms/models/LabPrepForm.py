@@ -44,6 +44,8 @@ class LabPrepForm(HTMXForm):
         self._context["identifiers"] = {
             ct.id: ct.identifier for ct in C.LabChecklistType.as_list()
         }
+        self._context["qc_service_id"] = C.ServiceType.QC.id
+        self._context["qc_prefix"] = models.LabPrep.prefix_for(C.LabChecklistType.CUSTOM, C.ServiceType.QC)
 
     def prepare(self) -> None:
         if self.lab_prep is not None:
@@ -99,18 +101,21 @@ class LabPrepForm(HTMXForm):
             if not checklist_type.identifier:
                 raise ValueError("Checklist type must have an identifier.")
 
-            latest_prep = session.first(
-                Q.lab_prep.select(
-                    checklist_type=checklist_type
-                ).order_by(models.LabPrep.prep_number.desc())
-            )
+            # Each prefix counts on its own: QC preps (any checklist) by themselves, the others per checklist.
+            if service_type == C.ServiceType.QC:
+                numbered = Q.lab_prep.select(service_type=C.ServiceType.QC)
+            else:
+                numbered = Q.lab_prep.select(checklist_type=checklist_type).where(
+                    models.LabPrep.service_type != C.ServiceType.QC
+                )
+            latest_prep = session.first(numbered.order_by(models.LabPrep.prep_number.desc()))
             if latest_prep is not None:
                 prep_number = latest_prep.prep_number + 1
             else:
                 prep_number = config.settings.app_config.db.lab_protocol_start_number
 
             if not form.name.data:
-                form.name.data = f"{checklist_type.identifier}{prep_number:04d}"
+                form.name.data = f"{models.LabPrep.prefix_for(checklist_type, service_type)}{prep_number:04d}"
 
             with run_operation(session, create_ops.LAB_PREP_CREATE):
                 lab_prep = session.save(
@@ -159,6 +164,11 @@ class LabPrepForm(HTMXForm):
 
             if checklist_type != form.lab_prep.checklist_type:
                 form.checklist_type.errors.append("Cannot change checklist type")
+                raise exc.FormValidationException(form)
+
+            if (service_type == C.ServiceType.QC) != form.lab_prep.is_qc:
+                # The QC prefix and counter are fixed at creation
+                form.service_type.errors.append("Cannot change a prep to or from QC")
                 raise exc.FormValidationException(form)
 
             form.lab_prep.name = form.name.data.strip()

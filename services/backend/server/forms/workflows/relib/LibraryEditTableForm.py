@@ -29,7 +29,7 @@ class LibraryEditTableForm(RelibWorkflowStep):
             ),
             CategoricalDropDown("library_type_id", "Library Type", 300, categories=dict(C.LibraryType.as_selectable()), required=True),
             CategoricalDropDown("genome_id", "Genome", 300, categories=dict(C.GenomeRef.as_selectable()), required=True),
-            CategoricalDropDown("service_type_id", "Assay/Service Type", 300, categories=dict(C.ServiceType.as_selectable()), required=True),
+            CategoricalDropDown("service_type_id", "Assay/Service Type", 300, categories=dict(C.ServiceType.library_selectable()), required=True),
             DropdownColumn("nuclei_isolation", "Nuclei", 100, choices=["Yes", "No"], required=True),
             protocol_columns.protocol_column("protocol_id", "Protocol", 300),
         ],

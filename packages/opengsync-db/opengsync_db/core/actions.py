@@ -373,21 +373,50 @@ def merge_pool(session: Session, merged_pool_id: int, pool_ids: Sequence[int], f
     return merge_pools(session, merged_pool=merged_pool, pools=pools, flush=flush)
 
 
+def qc_prep_library_error(lab_prep: models.LabPrep, library: models.Library) -> str | None:
+    """Why the library cannot be added to the prep, or None. QC preps take only QC-only libraries
+    that are in no prep yet (draft to stored); other preps never take QC-only libraries."""
+    is_qc_only = library.seq_request.submission_type == C.SubmissionType.QC_ONLY
+    if lab_prep.is_qc:
+        if not is_qc_only:
+            return f"Library '{library.name}' is not from a QC-only request."
+        if library.lab_prep_id is not None and library.lab_prep_id != lab_prep.id:
+            return f"Library '{library.name}' is already in another prep."
+        if library.status not in C.LibraryStatus.qc_prep_addable():
+            return f"Library '{library.name}' is {library.status.label} and cannot be added to a QC prep."
+    elif is_qc_only:
+        return f"Library '{library.name}' is from a QC-only request and can only be added to a QC prep."
+    return None
+
+
 def add_libraries_to_prep(session: Session, lab_prep: models.LabPrep, libraries: Sequence[models.Library]) -> models.LabPrep:
-    """Adds libraries to a lab prep; libraries below PREPARING become PREPARING (as legacy LabPrepBP.add_library)."""
+    """Adds libraries to a lab prep; libraries below PREPARING become PREPARING (as legacy LabPrepBP.add_library).
+    In a QC prep they become QC_PENDING."""
+    for library in libraries:
+        if (error := qc_prep_library_error(lab_prep, library)) is not None:
+            raise exceptions.InvalidOperation(error)
+
     with run_operation(session, lab_ops.ADD_LIBRARIES, subject=lab_prep):
         for library in libraries:
-            if library.status < C.LibraryStatus.PREPARING:
+            if lab_prep.is_qc:
+                library.status = C.LibraryStatus.QC_PENDING
+            elif library.status < C.LibraryStatus.PREPARING:
                 library.status = C.LibraryStatus.PREPARING
             lab_prep.libraries.append(library)
         session.add(lab_prep)
     return lab_prep
 
 
+def _qc_revert_status(library: models.Library) -> C.LibraryStatus:
+    """Status a library returns to when it leaves a QC prep: STORED if it was received, else ACCEPTED."""
+    return C.LibraryStatus.STORED if library.timestamp_stored_utc is not None else C.LibraryStatus.ACCEPTED
+
+
 def remove_library_from_prep(
     session: Session, lab_prep_id: int, library_id: int, flush: bool = True
 ) -> models.LabPrep:
-    """Removes a library from a lab prep; a PREPARING library goes back to ACCEPTED (as legacy LabPrepBP.remove_library)."""
+    """Removes a library from a lab prep; a PREPARING library goes back to ACCEPTED (as legacy LabPrepBP.remove_library).
+    A QC_PENDING library leaving a QC prep goes back to STORED (ACCEPTED if it was never received)."""
     if (lab_prep := session.get(models.LabPrep, lab_prep_id)) is None:
         raise exceptions.NotFoundException(f"Lab prep with id '{lab_prep_id}', not found.")
     
@@ -397,12 +426,84 @@ def remove_library_from_prep(
     with run_operation(session, lab_ops.REMOVE_LIBRARY, subject=lab_prep):
         if library.status == C.LibraryStatus.PREPARING:
             library.status = C.LibraryStatus.ACCEPTED
+        elif lab_prep.is_qc and library.status == C.LibraryStatus.QC_PENDING:
+            library.status = _qc_revert_status(library)
         
         lab_prep.libraries.remove(library)
         session.add(lab_prep)
         if flush:
             session.flush()
     return lab_prep
+
+
+def delete_lab_prep(session: Session, lab_prep: models.LabPrep) -> None:
+    """Deletes a lab prep that is still PREPARING. QC_PENDING libraries of a QC prep go back as on removal."""
+    if lab_prep.status != C.PrepStatus.PREPARING:
+        raise exceptions.InvalidOperation("Only preparing lab preps can be deleted.")
+    with run_operation(session, lab_ops.DELETE, subject=lab_prep):
+        if lab_prep.is_qc:
+            for library in lab_prep.libraries:
+                if library.status == C.LibraryStatus.QC_PENDING:
+                    library.status = _qc_revert_status(library)
+                    session.add(library)
+        session.delete(lab_prep)
+
+
+def _qc_requests(lab_prep: models.LabPrep) -> list[models.SeqRequest]:
+    requests: dict[int, models.SeqRequest] = {}
+    for library in lab_prep.libraries:
+        if library.seq_request.submission_type == C.SubmissionType.QC_ONLY:
+            requests[library.seq_request.id] = library.seq_request
+    return list(requests.values())
+
+
+def complete_qc_prep(session: Session, lab_prep: models.LabPrep) -> list[models.SeqRequest]:
+    """Completes a QC prep: its QC_PENDING libraries become QC_COMPLETED, and every QC-only request whose
+    libraries all need no more QC becomes FINISHED. Returns the finished requests."""
+    if not lab_prep.is_qc:
+        raise exceptions.InvalidOperation("Not a QC prep.")
+    finished: list[models.SeqRequest] = []
+    with run_operation(session, lab_ops.COMPLETE, subject=lab_prep):
+        for library in lab_prep.libraries:
+            if library.status == C.LibraryStatus.QC_PENDING:
+                library.status = C.LibraryStatus.QC_COMPLETED
+                session.add(library)
+        session.flush()
+        qc_done = C.LibraryStatus.qc_done()
+        for seq_request in _qc_requests(lab_prep):
+            if seq_request.status == C.SeqRequestStatus.FINISHED:
+                continue
+            if seq_request.libraries and all(library.status in qc_done for library in seq_request.libraries):
+                seq_request.status = C.SeqRequestStatus.FINISHED
+                seq_request.timestamp_finished_utc = utc_now()
+                session.add(seq_request)
+                finished.append(seq_request)
+        lab_prep.status = C.PrepStatus.COMPLETED
+        session.add(lab_prep)
+    return finished
+
+
+def uncomplete_qc_prep(session: Session, lab_prep: models.LabPrep) -> None:
+    """Reopens a completed QC prep: its QC_COMPLETED libraries go back to QC_PENDING, and their FINISHED
+    QC-only requests go back to SAMPLES_RECEIVED (ACCEPTED if not all libraries were received)."""
+    if not lab_prep.is_qc:
+        raise exceptions.InvalidOperation("Not a QC prep.")
+    with run_operation(session, lab_ops.UNCOMPLETE, subject=lab_prep):
+        for library in lab_prep.libraries:
+            if library.status == C.LibraryStatus.QC_COMPLETED:
+                library.status = C.LibraryStatus.QC_PENDING
+                session.add(library)
+        session.flush()
+        for seq_request in _qc_requests(lab_prep):
+            if seq_request.status != C.SeqRequestStatus.FINISHED:
+                continue
+            all_stored = all(library.status >= C.LibraryStatus.STORED for library in seq_request.libraries)
+            seq_request.status = C.SeqRequestStatus.SAMPLES_RECEIVED if all_stored else C.SeqRequestStatus.ACCEPTED
+            seq_request.timestamp_finished_utc = None
+            session.add(seq_request)
+        lab_prep.status = C.PrepStatus.PREPARING
+        session.add(lab_prep)
+
 
 def set_library_seq_quality(
     session: Session, library: models.Library | None,

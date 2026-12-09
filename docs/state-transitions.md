@@ -241,11 +241,11 @@ Table `seq_request`, enum `SeqRequestStatus`.
 |---|---|---|---|
 | DRAFT | 0 | Request is in its planning stage | `request.create`, `request.clone`, `request.return`, `request.unarchive` |
 | SUBMITTED | 1 | Request is submitted for validation | `request.submit` |
-| ACCEPTED | 2 | Request is accepted and waiting for samples to be delivered | `request.accept` |
-| SAMPLES_RECEIVED | 3 | All samples are received and stored | `receipt.store_samples`, `worker.request_reopen`, `worker.request_samples_received` |
+| ACCEPTED | 2 | Request is accepted and waiting for samples to be delivered | `request.accept`, `prep.uncomplete` |
+| SAMPLES_RECEIVED | 3 | All samples are received and stored | `receipt.store_samples`, `prep.uncomplete`, `worker.request_reopen`, `worker.request_samples_received` |
 | PREPARED | 4 | All libraries are prepared and pooled, ready for sequencing | `receipt.store_samples`, `prep.pool_libraries`, `prep.complete`, `worker.request_prepared` |
 | DATA_PROCESSING | 5 | All libraries are sequenced and being processed | `worker.request_data_processing` |
-| FINISHED | 6 | Sequencing data is shared with the requestor | `worker.request_finished` |
+| FINISHED | 6 | Sequencing data is shared with the requestor | `prep.complete`, `worker.request_finished` |
 | FAILED | 10 | Request failed | ⚠️ never set anywhere |
 | REJECTED | 11 | Request was rejected | `request.reject` |
 | ARCHIVED | 12 | Request was archived | `request.archive` |
@@ -260,7 +260,8 @@ stateDiagram-v2
     DATA_PROCESSING --> FINISHED : worker.request_finished
     DATA_PROCESSING --> SAMPLES_RECEIVED : worker.request_reopen
     DRAFT --> SUBMITTED : request.submit
-    FINISHED --> SAMPLES_RECEIVED : worker.request_reopen
+    FINISHED --> ACCEPTED : prep.uncomplete
+    FINISHED --> SAMPLES_RECEIVED : prep.uncomplete, worker.request_reopen
     PREPARED --> DATA_PROCESSING : worker.request_data_processing
     SAMPLES_RECEIVED --> DATA_PROCESSING : worker.request_data_processing
     SAMPLES_RECEIVED --> PREPARED : worker.request_prepared
@@ -268,6 +269,7 @@ stateDiagram-v2
     any --> ACCEPTED : request.accept
     any --> ARCHIVED : request.archive
     any --> DRAFT : request.return, request.unarchive
+    any --> FINISHED : prep.complete
     any --> PREPARED : receipt.store_samples, prep.complete
     any --> REJECTED : request.reject
     any --> SAMPLES_RECEIVED : receipt.store_samples
@@ -337,9 +339,9 @@ Table `library`, enum `LibraryStatus`.
 |---|---|---|---|
 | DRAFT | 0 | Draft plan of the library | `request.complete_sas`, `request.return` |
 | SUBMITTED | 1 | Submitted plan with sequencing request for review | `request.submit` |
-| ACCEPTED | 2 | Library plan was accepted for sequencing | `request.clone`, `library.reseq`, `request.accept`, `prep.remove_library` |
+| ACCEPTED | 2 | Library plan was accepted for sequencing | `request.clone`, `library.reseq`, `request.accept`, `prep.remove_library`, `prep.delete` |
 | PREPARING | 3 | Library is being prepared for sequencing | `library.reseq_single`, `prep.add_libraries` |
-| STORED | 4 | Library is received and stored | `request.clone`, `library.reseq`, `receipt.store_samples`, `pool.remove_libraries` |
+| STORED | 4 | Library is received and stored | `request.clone`, `library.reseq`, `receipt.store_samples`, `prep.remove_library`, `prep.delete`, `pool.remove_libraries` |
 | POOLED | 5 | Library is prepared and pooled and ready for sequencing | `pool.clone`, `request.clone`, `request.accept`, `receipt.store_samples`, `prep.pool_libraries` |
 | SEQUENCED | 6 | Sequencing is finished | `api.lane_reads`, `worker.rf_folder_missing`, `worker.rf_run_finished`, `worker.rf_folder_back`, `worker.library_sequenced` |
 | SHARED | 7 | Sequencing data is shared with the customer(s) | `project.share_data`, `api.release_project`, `project.mark_shared` |
@@ -347,35 +349,34 @@ Table `library`, enum `LibraryStatus`.
 | REJECTED | 11 | Library was not accepted to be sequenced by staff | `request.reject` |
 | ARCHIVED | 12 | Library is sequenced and the data is archived | by hand only (edit form or chosen status) |
 | REMOVED | 13 | Library was removed | by hand only (edit form or chosen status) |
-| QC_PENDING | 14 | Library is awaiting quality control | `receipt.store_samples` |
-| QC_COMPLETED | 15 | Quality control is completed for the library | by hand only (edit form or chosen status) |
+| QC_PENDING | 14 | Library is awaiting quality control | `prep.add_libraries`, `prep.uncomplete` |
+| QC_COMPLETED | 15 | Quality control is completed for the library | `prep.complete` |
 
 ```mermaid
 stateDiagram-v2
     state "any status" as any
     ACCEPTED --> PREPARING : prep.add_libraries
+    ACCEPTED --> QC_PENDING : prep.add_libraries
     ACCEPTED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
-    ARCHIVED --> QC_PENDING : receipt.store_samples
     DRAFT --> PREPARING : prep.add_libraries
+    DRAFT --> QC_PENDING : prep.add_libraries
     DRAFT --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     DRAFT --> SUBMITTED : request.submit
-    FAILED --> QC_PENDING : receipt.store_samples
-    POOLED --> QC_PENDING : receipt.store_samples
     POOLED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     POOLED --> STORED : pool.remove_libraries
     PREPARING --> ACCEPTED : prep.remove_library
     PREPARING --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
-    QC_COMPLETED --> QC_PENDING : receipt.store_samples
-    REJECTED --> QC_PENDING : receipt.store_samples
-    REMOVED --> QC_PENDING : receipt.store_samples
-    SEQUENCED --> QC_PENDING : receipt.store_samples
+    QC_COMPLETED --> QC_PENDING : prep.uncomplete
+    QC_PENDING --> ACCEPTED : prep.remove_library, prep.delete
+    QC_PENDING --> QC_COMPLETED : prep.complete
+    QC_PENDING --> STORED : prep.remove_library, prep.delete
     SEQUENCED --> SHARED : project.share_data, api.release_project, project.mark_shared
-    SHARED --> QC_PENDING : receipt.store_samples
-    STORED --> QC_PENDING : receipt.store_samples
+    STORED --> QC_PENDING : prep.add_libraries
     STORED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     SUBMITTED --> ACCEPTED : request.accept
     SUBMITTED --> DRAFT : request.return
     SUBMITTED --> PREPARING : prep.add_libraries
+    SUBMITTED --> QC_PENDING : prep.add_libraries
     SUBMITTED --> REJECTED : request.reject
     SUBMITTED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     [*] --> ACCEPTED : request.clone, library.reseq
@@ -570,13 +571,14 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `prep.create`<br>Create lab prep | Action | Lab prep: new → PREPARING | — | `services/backend/server/forms/models/LabPrepForm.py` |
 | `mux.sample_pooling`<br>Sample multiplexing (mux prep) | Workflow | Library: new → chosen <sub>via `libraries`</sub> — new multiplexed libraries copy the status of the library they replace | — | `services/backend/server/forms/actions/SamplePoolingAction.py` |
-| `prep.add_libraries`<br>Add libraries to lab prep | Action | Library: < PREPARING → PREPARING <sub>via `libraries`</sub> | guard: status is PREPARING | `services/backend/server/forms/actions/LibraryPrepAction.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:add_libraries_to_prep` |
-| `prep.remove_library`<br>Remove library from lab prep | Action | Library: PREPARING → ACCEPTED <sub>via `libraries`</sub> | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:remove_library_from_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:remove_library_from_prep` |
+| `prep.add_libraries`<br>Add libraries to lab prep | Action | Library: < PREPARING → PREPARING <sub>via `libraries`</sub><br>Library: DRAFT, SUBMITTED, ACCEPTED, STORED → QC_PENDING <sub>via `libraries`</sub> — QC prep; QC-only libraries only | guard: status is PREPARING | `services/backend/server/forms/actions/LibraryPrepAction.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:add_libraries_to_prep` |
+| `prep.remove_library`<br>Remove library from lab prep | Action | Library: PREPARING → ACCEPTED <sub>via `libraries`</sub><br>Library: QC_PENDING → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:remove_library_from_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:remove_library_from_prep` |
+| `prep.delete`<br>Delete lab prep | Action | Library: QC_PENDING → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING<br>⚠️ libraries of other preps keep PREPARING | `services/backend/server/routes/htmx/lab_preps.py:delete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:delete_lab_prep` |
 | `prep.upload_table`<br>Upload library prep table | Action | Library: any → FAILED <sub>via `libraries`</sub> — pool column is 'x' | — | `services/backend/server/forms/actions/UploadLibraryPrepSpreadsheetAction.py` |
 | `prep.reject_samples`<br>Reject samples | Action | Sample: < REJECTED → REJECTED <sub>via `libraries.sample_links.sample`</sub> — row marked 'x'<br>Sample: REJECTED → STORED <sub>via `libraries.sample_links.sample`</sub> — mark removed | — | `services/backend/server/forms/actions/RejectSamplesAction.py` |
 | `prep.pool_libraries`<br>Pool libraries | Workflow | Pool: new → DRAFT <sub>via `pools`</sub> — existing pools of the prep are deleted and recreated<br>Library: any → FAILED <sub>via `libraries`</sub> — pool is 'x'<br>Library: any → POOLED <sub>via `libraries`</sub><br>Request: ACCEPTED → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED | guard: status is PREPARING | `services/backend/server/forms/workflows/library_pooling/CompleteLibraryPoolingForm.py` |
-| `prep.complete`<br>Complete lab prep | Action | Pool: < STORED → STORED <sub>via `pools`</sub><br>Request: any → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED ⚠️ no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back<br>Lab prep: any → COMPLETED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:complete_lab_prep` |
-| `prep.uncomplete`<br>Reopen lab prep | Action | Lab prep: any → PREPARING | guard: status is COMPLETED | `services/backend/server/routes/htmx/lab_preps.py:uncomplete_lab_prep` |
+| `prep.complete`<br>Complete lab prep | Action | Pool: < STORED → STORED <sub>via `pools`</sub><br>Request: any → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED ⚠️ no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back<br>Library: QC_PENDING → QC_COMPLETED <sub>via `libraries`</sub> — QC prep<br>Request: any → FINISHED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request whose libraries are all QC_COMPLETED, FAILED, REJECTED, ARCHIVED or REMOVED<br>Lab prep: any → COMPLETED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:complete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:complete_qc_prep` |
+| `prep.uncomplete`<br>Reopen lab prep | Action | Lab prep: any → PREPARING<br>Library: QC_COMPLETED → QC_PENDING <sub>via `libraries`</sub> — QC prep<br>Request: FINISHED → ACCEPTED, SAMPLES_RECEIVED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request; SAMPLES_RECEIVED if all libraries were received | guard: status is COMPLETED | `services/backend/server/routes/htmx/lab_preps.py:uncomplete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:uncomplete_qc_prep` |
 
 ### Libraries
 
@@ -589,7 +591,7 @@ stateDiagram-v2
 
 | Operation | Kind | Effects | Guard / reason | Where |
 |---|---|---|---|---|
-| `receipt.store_samples`<br>Store samples | Action | Sample: any → STORED <sub>via `samples`</sub> — selected<br>Library: any → STORED, POOLED <sub>via `libraries`</sub> — selected; POOLED if in a pool<br>Pool: any → STORED <sub>via `pools`</sub> — selected<br>Request: any → SAMPLES_RECEIVED — raw samples: all samples ≥ STORED; un-pooled / QC only: all libraries ≥ STORED<br>Request: any → PREPARED — pooled libraries: all pools ≥ STORED<br>Library: ≥ STORED → QC_PENDING <sub>via `libraries`</sub> — QC only: all libraries ≥ STORED | guard: status is ACCEPTED<br>⚠️ selected samples, libraries and pools are not checked for their status, and the request status is not checked | `services/backend/server/forms/actions/StoreSamplesAction.py` |
+| `receipt.store_samples`<br>Store samples | Action | Sample: any → STORED <sub>via `samples`</sub> — selected<br>Library: any → STORED, POOLED <sub>via `libraries`</sub> — selected; POOLED if in a pool; QC-only libraries already in a QC prep keep their status<br>Pool: any → STORED <sub>via `pools`</sub> — selected<br>Request: any → SAMPLES_RECEIVED — raw samples: all samples ≥ STORED; un-pooled / QC only: all libraries ≥ STORED<br>Request: any → PREPARED — pooled libraries: all pools ≥ STORED | guard: status is ACCEPTED<br>⚠️ selected samples, libraries and pools are not checked for their status, and the request status is not checked | `services/backend/server/forms/actions/StoreSamplesAction.py` |
 
 ### QC measurements
 
@@ -704,15 +706,15 @@ Applies when: submission type is UNPOOLED_LIBRARIES.
 
 Applies when: submission type is QC_ONLY.
 
-QC_COMPLETED is only set by hand until the QC workflow exists (docs/plans/qc-only-sequencing-request.md).
+Libraries are QC'd in QC lab preps (service QC): adding them sets QC_PENDING, completing the prep sets QC_COMPLETED and finishes the request once no library needs QC any more.
 
 | # | Step | Done when | Ways |
 |---|---|---|---|
 | 1 | Submit | status is SUBMITTED, ACCEPTED, SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `request.submit` |
 | 2 | Review | status is ACCEPTED, SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `request.accept`, `request.return`, `request.reject` |
 | 3 | Receive libraries | status is SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `receipt.store_samples` |
-| 4 | Library QC | no libraries of the request is QC_PENDING | `manual.edit_library` |
-| 5 | Archive | status is ARCHIVED | `request.archive` |
+| 4 | Library QC | all libraries of the request are FAILED, REJECTED, ARCHIVED, REMOVED, QC_COMPLETED or status is FINISHED, ARCHIVED | `prep.add_libraries`, `prep.complete` |
+| 5 | Finished | status is FINISHED, ARCHIVED | `prep.complete` |
 
 ### Re-sequencing (`reseq`)
 
@@ -744,6 +746,7 @@ Behaviour that the registry documents as it is, and that looks wrong. Fixing one
 | request.reject | no check on the request's current status |
 | request.unarchive (Request: any → DRAFT) | no check that the request is ARCHIVED; previous status is lost |
 | receipt.store_samples | selected samples, libraries and pools are not checked for their status, and the request status is not checked |
+| prep.delete | libraries of other preps keep PREPARING |
 | prep.complete (Request: any → PREPARED (via libraries.seq_request)) | no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back |
 | experiment.load_flowcell (Experiment: any → LOADED) | no status check: re-submitting can move a SEQUENCED or DEMULTIPLEXED experiment back to LOADED |
 | worker.rf_run_finished (Experiment: any → SEQUENCED, DEMULTIPLEXED (via experiment)) | runs on every scan and overwrites manual experiment statuses (FAILED, ARCHIVED) |

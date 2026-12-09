@@ -28,7 +28,9 @@ def test_request_chart_shape(session: SyncSession):
     transitions = _transitions(chart)
     # accept / return / reject don't check the request status, but their guard says: from SUBMITTED
     assert {("SUBMITTED", "ACCEPTED"), ("SUBMITTED", "DRAFT"), ("SUBMITTED", "REJECTED")} <= set(transitions)
-    assert ("FINISHED", "ACCEPTED") not in transitions
+    # (reopening a QC prep may send a finished QC-only request back to ACCEPTED, but accept itself is not drawn)
+    edge = transitions.get(("FINISHED", "ACCEPTED"))
+    assert edge is None or "request.accept" not in {action.operation.id for action in edge.actions}
     # archive has no guard: only drawn from the current status
     assert ("SUBMITTED", "ARCHIVED") in transitions
     assert ("DRAFT", "ARCHIVED") not in transitions

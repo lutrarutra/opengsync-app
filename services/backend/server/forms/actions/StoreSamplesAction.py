@@ -112,7 +112,11 @@ class StoreSamplesAction(HTMXForm):
                     if library.seq_request_id not in check_request_ids:
                         check_request_ids.add(library.seq_request_id)
                 
-                    if library.is_pooled:
+                    if library.seq_request.submission_type == C.SubmissionType.QC_ONLY:
+                        # A library already in a QC prep keeps its QC status
+                        if library.status < C.LibraryStatus.STORED:
+                            library.status = C.LibraryStatus.STORED
+                    elif library.is_pooled:
                         library.status = C.LibraryStatus.POOLED
                     else:
                         library.status = C.LibraryStatus.STORED
@@ -132,14 +136,13 @@ class StoreSamplesAction(HTMXForm):
                     seq_request = session.get_one(Q.seq_request.select(id=_srid))
 
                     if seq_request.submission_type == C.SubmissionType.QC_ONLY:
+                        # Libraries become QC_PENDING only when they are added to a QC prep
                         all_libraries_stored = all(
                             library.status >= C.LibraryStatus.STORED
                             for library in seq_request.libraries
                         )
-                        if all_libraries_stored and seq_request.libraries:
-                            for library in seq_request.libraries:
-                                library.status = C.LibraryStatus.QC_PENDING
-                                session.save(library)
+                        # Not when the request moved on already (e.g. finished by a QC prep before receipt)
+                        if all_libraries_stored and seq_request.libraries and seq_request.status == C.SeqRequestStatus.ACCEPTED:
                             seq_request.status = C.SeqRequestStatus.SAMPLES_RECEIVED
                             session.save(seq_request)
 

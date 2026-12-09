@@ -35,10 +35,13 @@
 
         $(document).ready(function() {
             {% if form.form_type == "create" %}
-            $("#protocol").on("change", function(){
-                const protocol = $(this).val();
-                $("#name").attr("placeholder", checklist_identifiers[protocol] + "XXX");
-            });
+            // QC preps are named QC#### whatever the checklist, other preps by the checklist's letter
+            function update_name_placeholder() {
+                const prefix = $("#service_type").val() == String({{ qc_service_id | tojson }}) ? {{ qc_prefix | tojson }} : checklist_identifiers[$("#checklist_type").val()];
+                $("#name").attr("placeholder", prefix ? prefix + "XXXX" : "");
+            }
+            $("#checklist_type, #service_type").on("change", update_name_placeholder);
+            update_name_placeholder();
             {% endif %}
         });
     </script>

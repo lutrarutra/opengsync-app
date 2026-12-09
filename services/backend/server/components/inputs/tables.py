@@ -152,6 +152,7 @@ class LibrarySelectTableField(SelectTableField):
         type_in: list[C.LibraryType] | None = None,
         indexed: bool | None = None,
         pooled: bool | None = None,
+        qc_only: bool | None = None,
         select_all: bool = False,
         required: bool = True,
         default: list[int] | None = None,
@@ -181,6 +182,8 @@ class LibrarySelectTableField(SelectTableField):
             self.query_params["indexed"] = json.dumps(indexed)
         if pooled is not None:
             self.query_params["pooled"] = json.dumps(pooled)
+        if qc_only is not None:
+            self.query_params["qc_only"] = json.dumps(qc_only)
 
     @property
     def table_url(self) -> responses.URL:

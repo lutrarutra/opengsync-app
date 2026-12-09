@@ -25,10 +25,18 @@ class LibraryPrepAction(HTMXForm):
         self,
         lab_prep_id: int,
         library_type_filter: list[C.LibraryType] | None = None,
+        is_qc: bool = False,
     ) -> None:
         super().__init__()
         self.lab_prep_id = lab_prep_id
         self.library_type_filter = library_type_filter
+        self.is_qc = is_qc
+        params = self.selected_library_ids.query_params
+        # QC preps take only libraries of QC-only requests, other preps never do.
+        params["qc_only"] = json.dumps(is_qc)
+        if is_qc:
+            # Received libraries by default; the status filter can be widened to accepted or draft ones.
+            params["status_in"] = json.dumps([LibraryStatus.STORED.id])
 
     @classmethod
     def Init(cls) -> "FormFunc":
@@ -45,7 +53,7 @@ class LibraryPrepAction(HTMXForm):
             else:
                 library_type_filter = LibraryType.get_check_list_library_types(lab_prep.checklist_type) or None
 
-            return cls(lab_prep_id=lab_prep_id, library_type_filter=library_type_filter)
+            return cls(lab_prep_id=lab_prep_id, library_type_filter=library_type_filter, is_qc=lab_prep.is_qc)
         return dependency
 
     @htmx_route("GET", "/library-prep/{lab_prep_id}", name="Begin")
@@ -71,6 +79,11 @@ class LibraryPrepAction(HTMXForm):
                 raise exc.NotFoundException()
 
             libraries = form.selected_library_ids.get_selected_libraries(session=session)
+            for library in libraries:
+                if (error := actions.qc_prep_library_error(lab_prep, library)) is not None:
+                    form.add_general_error(error)
+            if form.errors:
+                raise exc.FormValidationException(form)
             actions.add_libraries_to_prep(session, lab_prep=lab_prep, libraries=libraries)
 
             return responses.htmx_response(

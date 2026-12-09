@@ -13,6 +13,8 @@ class ServiceTypeEnum(DBEnum):
     ocm_multiplexing: bool = False
     library_types: list[LibraryType] = field(default_factory=list)
     optional_library_types: list[LibraryType] = field(default_factory=list)
+    prep_only: bool = False
+    """Only a lab prep service; libraries are never annotated with it."""
 
 
 class ServiceType(ExtendedEnum):
@@ -23,6 +25,7 @@ class ServiceType(ExtendedEnum):
     ocm_multiplexing: bool
     library_types: list[LibraryType]
     optional_library_types: list[LibraryType]
+    prep_only: bool
 
     CUSTOM = ServiceTypeEnum(0, "Custom", "Custom")
 
@@ -56,10 +59,24 @@ class ServiceType(ExtendedEnum):
     ARTIC_SARS_COV_2 = ServiceTypeEnum(112, "ARTIC SARS-CoV-2", "ARTIC SARS-CoV-2", library_types=[LibraryType.ARTIC_SARS_COV_2])
     IMMUNE_SEQ = ServiceTypeEnum(113, "NEBNext Immune sequencing", "Immune-Seq", library_types=[LibraryType.IMMUNE_SEQ])
 
+    # Lab prep only
+    QC = ServiceTypeEnum(200, "Quality Control", "QC", prep_only=True)
+
     @property
     def display_name(self) -> str:
         return f"{self.label} ({self.abbreviation})"
     
+    @classmethod
+    def library_services(cls) -> list["ServiceType"]:
+        """Services a library can be annotated with (lab-prep-only services such as QC left out)."""
+        return [s for s in cls.as_list() if not s.prep_only]
+
+    @classmethod
+    def library_selectable(cls) -> list[tuple[int, str]]:
+        """``as_selectable()`` without the lab-prep-only services."""
+        prep_only = {s.id for s in cls.as_list() if s.prep_only}
+        return [(id, label) for id, label in cls.as_selectable() if id not in prep_only]
+
     @classmethod
     def get_flex_services(cls) -> list["ServiceType"]:
         return [

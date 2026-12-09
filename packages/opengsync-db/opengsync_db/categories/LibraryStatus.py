@@ -29,6 +29,16 @@ class LibraryStatus(ExtendedEnum):
     QC_PENDING = LibraryStatusEnum(14, "QC Pending", "🧪", "Library is awaiting quality control")
     QC_COMPLETED = LibraryStatusEnum(15, "QC Completed", "✅", "Quality control is completed for the library")
 
+    @classmethod
+    def qc_done(cls) -> frozenset["LibraryStatus"]:
+        """Library needs no more QC: QC completed, or dropped (failed, rejected, archived, removed)."""
+        return frozenset([cls.QC_COMPLETED, cls.FAILED, cls.REJECTED, cls.ARCHIVED, cls.REMOVED])
+
+    @classmethod
+    def qc_prep_addable(cls) -> frozenset["LibraryStatus"]:
+        """Statuses a QC-only library can have when it is added to a QC prep."""
+        return frozenset([cls.DRAFT, cls.SUBMITTED, cls.ACCEPTED, cls.STORED])
+
     @property
     def select_name(self) -> str:
         return self.icon

@@ -86,6 +86,7 @@
             </div>
         </div>
     </div>
+    {% if not lab_prep.is_qc %}{# QC preps: no sample pooling, rejection or multiplexing #}
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-2" aria-expanded="false" aria-controls="sops-accordiod-collapse-2">
@@ -218,6 +219,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-6" aria-expanded="false" aria-controls="sops-accordiod-collapse-6">
@@ -259,6 +261,7 @@
             </div>
         </div>
     </div>
+    {% if not lab_prep.is_qc %}{# QC preps: no protocols, fragment sizes, indexing or pooling #}
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-7" aria-expanded="false" aria-controls="sops-accordiod-collapse-7">
@@ -438,6 +441,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
     <div class="accordion-item">
         <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-11" aria-expanded="false" aria-controls="sops-accordiod-collapse-11">
@@ -464,9 +468,15 @@
                 </ol>
                 <b>Notes:</b>
                 <ul>
+                    {% if lab_prep.is_qc %}
+                    <li>Sets the status of the libraries to "QC Completed".</li>
+                    <li>Sets the status of the lab prep to "Completed".</li>
+                    <li>Sets the status of QC-only requests to "Finished" once all their libraries are QC completed (or failed, rejected, archived or removed).</li>
+                    {% else %}
                     <li>Sets the status of all pools to "Stored".</li>
                     <li>Sets the status of the lab prep to "Completed".</li>
                     <li>Sets the status of sequencing requests to "Prepared" if all libraries in it are prepared.</li>
+                    {% endif %}
                 </ul>
             </div>
         </div> 
