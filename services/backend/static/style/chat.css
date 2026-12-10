@@ -3,20 +3,25 @@
     --chat-accent-dark: var(--color-cemm-blue-darker);
     --chat-width: 640px;
     --chat-height: calc(100vh - 110px);
+    /* the button fits in the grey left margin (--page-margin, responsive.css), centred in it, 32-48px; with no
+       margin (narrow screens, the full-width Timeline and Design pages) it is a small button in the corner */
+    --chat-size: clamp(32px, calc(var(--page-margin) - 12px), 48px);
+    --chat-left: max(6px, calc((var(--page-margin) - var(--chat-size)) / 2));
+    --chat-bottom: min(15px, var(--chat-left));
 }
 
 .chat-toggle {
     position: fixed;
-    bottom: 15px;
-    left: 15px;
+    bottom: var(--chat-bottom);
+    left: var(--chat-left);
     z-index: 1100;
-    width: 48px;
-    height: 48px;
+    width: var(--chat-size);
+    height: var(--chat-size);
     border: none;
     border-radius: 50%;
     background-color: var(--chat-accent);
     color: var(--color-white);
-    font-size: 22px;
+    font-size: calc(var(--chat-size) * 0.45);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -36,7 +41,7 @@
 
     .chat-toggle-close {
         display: none;
-        font-size: 18px;
+        font-size: calc(var(--chat-size) * 0.38);
     }
 }
 
@@ -47,7 +52,7 @@
 
 .chat-panel {
     position: fixed;
-    bottom: 75px;
+    bottom: calc(var(--chat-bottom) + var(--chat-size) + 12px);
     left: 15px;
     z-index: 1100;
     width: var(--chat-width);

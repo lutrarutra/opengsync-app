@@ -1,12 +1,13 @@
-/* grey side margins and the content padding inside them; the navbar aligns to the content edges (navbar.css) */
+/* grey side margins and the content padding inside them; the navbar aligns to the content edges (navbar.css)
+   and the chat button sits in the left margin (chat.css). In vw, not %, so it means the same width in any property */
 :root {
-    --page-margin: max(6%, 100px, calc((100vw - 1800px) / 2));
+    --page-margin: max(6vw, 100px, calc((100vw - 1800px) / 2));
     --page-padding: 10px;
 }
 
 @media screen and (min-width: 1001px) and (max-width: 1440px) {
     :root {
-        --page-margin: 3.5%;
+        --page-margin: 3.5vw;
         --page-padding: 5px;
     }
 }
@@ -20,14 +21,15 @@
 
 /* the Design page's planning board and the Timeline use the full width: no side margins until the screen is
    wider than 2600px (ultrawides), then margins keep the content at 2600px. Comes after the rules above and is
-   more specific, so it applies at every width */
-:root:has(.plan-board-page, .timeline-page) {
+   more specific, so it applies at every width. Not the dashboard's timeline panels (.tl-embedded): the
+   dashboard keeps its margins (the chat button sits in the left one) */
+:root:has(.plan-board-page, .timeline-page:not(.tl-embedded)) {
     --page-margin: max(0px, calc((100vw - 2600px) / 2));
     --page-padding: 8px;
 }
 
 /* the Timeline goes edge to edge: no padding around it */
-:root:has(.timeline-page) {
+:root:has(.timeline-page:not(.tl-embedded)) {
     --page-padding: 0px;
 }
 
