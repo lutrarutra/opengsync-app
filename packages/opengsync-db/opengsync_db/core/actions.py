@@ -172,10 +172,18 @@ def clone_library(
         properties=library.properties,
         index_type=library.index_type,
         nuclei_isolation=library.nuclei_isolation,
+        seq_depth_requested=library.seq_depth_requested,
+        protocol_id=library.protocol_id,
         clone_number=clone_number,
         original_library_id=original_library_id,
         status=status
     )
+    if indexed:
+        # Same physical library: its QC measurements still hold (a raw re-prep is measured again)
+        cloned_library.avg_fragment_size = library.avg_fragment_size
+        cloned_library.qubit_concentration = library.qubit_concentration
+        cloned_library.volume = library.volume
+        cloned_library.ba_report_id = library.ba_report_id
     # The links below need the clone's id
     session.add(cloned_library)
     session.flush()
@@ -354,7 +362,6 @@ def clone_pool(session: Session, pool_id: int, status: C.PoolStatus, seq_request
         owner_id=pool.owner_id,
         seq_request_id=seq_request_id or pool.seq_request_id,
         num_m_reads_requested=pool.num_m_reads_requested,
-        lab_prep_id=pool.lab_prep_id,
         contact_email=pool.contact.email if pool.contact.email is not None else "unknown",
         contact_name=pool.contact.name,
         contact_phone=pool.contact.phone,

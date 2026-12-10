@@ -6,7 +6,8 @@ sample–library link's ``mux``.
 
 - Flex (``TENX_FLEX_PROBE``): one row per GEX Flex sample; a barcode may appear once per
   pool. If the prep has ABC Flex libraries, a second step annotates them: prefilled from
-  the GEX barcode with ``BC`` → ``AB`` and limited to ``AB001``–``AB016``.
+  the GEX barcode with ``BC`` → ``AB`` and limited to ``AB001``–``AB016``. Flex Apex ABC
+  libraries skip that step: they carry their sample's GEX barcode.
 - On-chip (``TENX_ON_CHIP``): one row per sample and pool; ``1``/``OB1``/``1;2`` are
   normalized to ``OB1``/``OB1;OB2``; only ``OB1``–``OB4``, once per pool.
 - Oligo (``TENX_OLIGO``): per sample either kit + feature (sequence/pattern/read from the
@@ -59,8 +60,10 @@ class Prep:
         self.uuid = str(uuid.uuid4())
         session.commit()
 
-    def library(self, pool: str, library_type, samples: list[models.Sample], mux_type, mux: dict | None = None) -> models.Library:
+    def library(self, pool: str, library_type, samples: list[models.Sample], mux_type, mux: dict | None = None, service_type=None) -> models.Library:
         library = create_library(self.session, self.user, self.seq_request)
+        if service_type is not None:
+            library.service_type = service_type
         library.name = f"{pool}_{library_type.identifier}"
         library.sample_name = pool
         library.type = library_type
@@ -290,6 +293,43 @@ def test_abc_back_navigation_keeps_gex_barcodes(client: TestClient, prep: Prep, 
 
     assert response.status_code == 200, response.text
     assert "BC011" in response.text and "BC012" in response.text
+
+
+def test_flex_apex_abc_copies_gex_barcode_and_skips_abc_step(client: TestClient, prep: Prep, insider_token: str):
+    """Flex Apex has no AB### antibody barcodes: the ABC library gets the sample's GEX barcode."""
+    apex = C.ServiceType.TENX_SC_FLEX_V2
+    gex = prep.library("PoolA", GEX, [prep.s1, prep.s2], C.MUXType.TENX_FLEX_PROBE, service_type=apex)
+    abc = prep.library("PoolA", ABC, [prep.s1, prep.s2], C.MUXType.TENX_FLEX_PROBE, service_type=apex)
+
+    response = _submit_gex(client, prep, gex, insider_token, barcodes=("A-F01", "A-F02"))
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    assert prep.mux(gex) == {"Smpl1": {"barcode": "A-F01"}, "Smpl2": {"barcode": "A-F02"}}
+    assert prep.mux(abc) == {"Smpl1": {"barcode": "A-F01"}, "Smpl2": {"barcode": "A-F02"}}
+
+
+def test_flex_apex_abc_is_copied_alongside_legacy_abc_step(client: TestClient, prep: Prep, flex_abc, insider_token: str):
+    """A prep with legacy and Apex Flex: the ABC step lists only the legacy ABC samples; Apex ABC copies its GEX barcode."""
+    gex, abc = flex_abc
+    apex = C.ServiceType.TENX_SC_FLEX_V2
+    apex_gex = prep.library("PoolB", GEX, [prep.s3, prep.s4], C.MUXType.TENX_FLEX_PROBE, service_type=apex)
+    apex_abc = prep.library("PoolB", ABC, [prep.s3, prep.s4], C.MUXType.TENX_FLEX_PROBE, service_type=apex)
+
+    rows = spreadsheet_payload(FLEX_COLUMNS, [
+        [prep.s1.id, gex.id, "PoolA", "Smpl1", "BC001"],
+        [prep.s2.id, gex.id, "PoolA", "Smpl2", "BC002"],
+        [prep.s3.id, apex_gex.id, "PoolB", "Smpl3", "A-F01"],
+        [prep.s4.id, apex_gex.id, "PoolB", "Smpl4", "A-F02"],
+    ])
+    response = post_form(client, _url(client, "FlexMuxForm.Submit"), rows, token=insider_token, params=prep.params(C.MUXType.TENX_FLEX_PROBE))
+    assert response.status_code == 200, response.text
+    assert "Smpl1" in response.text and "Smpl3" not in response.text
+
+    response = post_form(client, _url(client, "FlexABCForm.Submit"), _abc_rows(prep, abc, ["AB001", "AB002"]), token=insider_token, params=prep.params(C.MUXType.TENX_FLEX_PROBE))
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    assert prep.mux(abc) == {"Smpl1": {"barcode": "AB001"}, "Smpl2": {"barcode": "AB002"}}
+    assert prep.mux(apex_abc) == {"Smpl3": {"barcode": "A-F01"}, "Smpl4": {"barcode": "A-F02"}}
 
 
 def test_abc_step_without_gex_step_is_400(client: TestClient, prep: Prep, flex_abc, insider_token: str):

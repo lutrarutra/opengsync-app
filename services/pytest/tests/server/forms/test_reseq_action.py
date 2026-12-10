@@ -18,7 +18,9 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C, actions
 
-from ...db.create_units import create_lab_prep, create_library, create_project, create_sample, create_seq_request
+from ...db.create_units import (
+    create_file, create_lab_prep, create_library, create_project, create_protocol, create_sample, create_seq_request,
+)
 from .._http import assert_flash, assert_form_invalid, assert_htmx_redirect, get, post_form
 
 INDEXED, RAW = "0", "1"
@@ -113,6 +115,35 @@ def test_raw_reseq_does_not_copy_indices(client: TestClient, setup: Setup, insid
     assert clone.indices == []
     assert clone.status == C.LibraryStatus.ACCEPTED
     assert [link.sample_id for link in clone.sample_links] == [setup.sample.id]
+
+
+@pytest.mark.parametrize("reprep_type, copies_qc", [(INDEXED, True), (RAW, False)])
+def test_clone_copies_protocol_depth_and_qc_but_not_lab_prep(
+    client: TestClient, session: SyncSession, setup: Setup, user, insider_token: str, reprep_type: str, copies_qc: bool,
+):
+    """Protocol and requested depth always carry over; QC measurements only for an indexed clone (same physical
+    library, a raw re-prep is measured again). The clone is not in the original's lab prep (decided 2026-12-10)."""
+    protocol = create_protocol(session)
+    ba_report = create_file(session, uploader=user)
+    lab_prep = create_lab_prep(session, user)
+    setup.a.protocol_id = protocol.id
+    setup.a.seq_depth_requested = 42.0
+    setup.a.avg_fragment_size = 450
+    setup.a.qubit_concentration = 3.5
+    setup.a.volume = 20.0
+    setup.a.ba_report_id = ba_report.id
+    setup.a.lab_prep_id = lab_prep.id
+    session.save(setup.a, flush=True)
+    session.commit()
+
+    response = _submit(client, insider_token, [setup.a.id], reprep_type=reprep_type, seq_request_id=setup.seq_request.id)
+
+    assert_htmx_redirect(response)
+    [clone] = setup.clones(setup.a)
+    assert (clone.protocol_id, clone.seq_depth_requested) == (protocol.id, 42.0)
+    qc = (clone.avg_fragment_size, clone.qubit_concentration, clone.volume, clone.ba_report_id)
+    assert qc == ((450, 3.5, 20.0, ba_report.id) if copies_qc else (None, None, None, None))
+    assert clone.lab_prep_id is None
 
 
 def test_multiple_libraries_get_one_clone_each(client: TestClient, setup: Setup, insider_token: str):
@@ -242,6 +273,7 @@ def test_clone_request_clones_its_libraries(
     from ...db.create_units import create_pool
 
     pool = create_pool(session, user, setup.seq_request)
+    pool.lab_prep_id = create_lab_prep(session, user).id
     setup.a.pool_id = pool.id
     session.save(setup.a, flush=True)
     session.commit()
@@ -258,5 +290,6 @@ def test_clone_request_clones_its_libraries(
     if method == "pooled":
         assert clone_a.pool is not None and clone_a.pool.original_pool_id == pool.id
         assert clone_a.pool.seq_request_id == cloned_request.id
+        assert clone_a.pool.lab_prep_id is None  # not copied (decided 2026-12-10; legacy copied it)
     else:
         assert clone_a.pool_id is None

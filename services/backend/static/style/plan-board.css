@@ -1048,6 +1048,27 @@
     }
 }
 
+/* while a pool card is dragged, an expanded flow cell with pools shows a drop strip below them: SortableJS adds
+   to the end of a grid only 10px or more below its last row, further than the list's padding reaches */
+.plan-board-container.plan-dragging .plan-fc:not(.collapsed) > .plan-drop:not(.plan-drop-locked, :has(> .plan-drop-empty))::after {
+    content: "Drop here";
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color);
+    border: 1px dashed var(--bs-border-color);
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.plan-board-container.plan-dragging .plan-fc:not(.collapsed) > .plan-drop:not(.plan-drop-locked):has(.plan-card-ghost)::after {
+    border-color: var(--color-cemm-blue);
+    color: var(--color-cemm-blue-dark);
+}
+
 /* cycles R1-I1-I2-R2 as one badge in four segments; the index reads are tinted */
 .plan-cycles-badge {
     display: inline-flex;

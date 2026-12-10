@@ -941,7 +941,7 @@ def lab_prep_pooling_table(lab_prep_id: int, include_rejected: bool = False) -> 
     query = sa.select(
         Library.id.label("library_id"), Library.name.label("library_name"),
         Library.type.label("library_type"), Library.sample_name.label("sample_pool"),
-        Library.mux_type.label("mux_type"),
+        Library.mux_type.label("mux_type"), Library.service_type.label("service_type"),
         Sample.id.label("sample_id"), Sample.name.label("sample_name"),
         Sample.status.label("sample_status"),
         links.SampleLibraryLink.mux.label("mux"),

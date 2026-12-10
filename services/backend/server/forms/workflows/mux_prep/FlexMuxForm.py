@@ -70,6 +70,16 @@ class FlexMuxForm(MuxPrepWorkflowStep):
             link.mux = mux
             session.save(link)
 
+    @staticmethod
+    def apex_abc_table(sample_table: pd.DataFrame, gex_table: pd.DataFrame) -> pd.DataFrame:
+        """Flex Apex ABC libraries carry their sample's GEX probe barcode (no AB### barcodes as in legacy Flex)."""
+        abc_table = sample_table[
+            (sample_table["library_type"].isin([C.LibraryType.TENX_SC_ABC_FLEX]))
+            & (sample_table["service_type"].isin([C.ServiceType.TENX_SC_FLEX_V2]))
+        ].copy()
+        abc_table["mux_barcode"] = parsing.map_columns(abc_table, gex_table, ["sample_id", "sample_pool"], "mux_barcode")
+        return abc_table
+
     @classmethod
     def build(cls, workflow: MuxPrepWorkflow, session: SyncSession) -> Self:
         sample_table = T.lab_prep_pooling_table(
@@ -143,6 +153,8 @@ class FlexMuxForm(MuxPrepWorkflowStep):
             if FlexABCForm.is_applicable(form.workflow):
                 return form.workflow.get_next_step(form).make_response()
 
-            FlexMuxForm.update_barcodes(session, form.flex_table)
+            FlexMuxForm.update_barcodes(session, pd.concat(
+                [form.flex_table, FlexMuxForm.apex_abc_table(form.sample_table, form.flex_table)], ignore_index=True,
+            ))
             return form.workflow.complete_to_lab_prep(tab="mux-tab")
         return route

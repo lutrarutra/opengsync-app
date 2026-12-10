@@ -34,16 +34,22 @@ class FlexABCForm(MuxPrepWorkflowStep):
         sample_table = workflow.tables.get("sample_table")
         if sample_table is None or sample_table.empty:
             return False
-        return C.LibraryType.TENX_SC_ABC_FLEX in sample_table["library_type"].values
+        return not cls._legacy_abc_rows(sample_table).empty
+
+    @staticmethod
+    def _legacy_abc_rows(sample_table: pd.DataFrame) -> pd.DataFrame:
+        """ABC Flex libraries that get their own AB### barcode: all but Flex Apex, which reuse the GEX barcode."""
+        return sample_table[
+            (sample_table["mux_type"].isin([C.MUXType.TENX_FLEX_PROBE]))
+            & (sample_table["library_type"].isin([C.LibraryType.TENX_SC_ABC_FLEX]))
+            & (~sample_table["service_type"].isin([C.ServiceType.TENX_SC_FLEX_V2]))
+        ]
 
     @staticmethod
     def _abc_table(workflow: MuxPrepWorkflow) -> pd.DataFrame:
         sample_table = workflow.tables["sample_table"]
         gex_table = workflow.tables["gex_table"]
-        abc_table = sample_table[
-            (sample_table["mux_type"].isin([C.MUXType.TENX_FLEX_PROBE]))
-            & (sample_table["library_type"].isin([C.LibraryType.TENX_SC_ABC_FLEX]))
-        ].copy()
+        abc_table = FlexABCForm._legacy_abc_rows(sample_table).copy()
         abc_table["gex_barcode"] = parsing.map_columns(abc_table, gex_table, "sample_name", "mux_barcode")
         abc_table["barcode_id"] = abc_table["mux"].apply(_mux_barcode)
         # As legacy: an unset ABC barcode defaults to the sample's GEX barcode, BC### → AB###
@@ -113,14 +119,13 @@ class FlexABCForm(MuxPrepWorkflowStep):
 
             form.assert_valid()
 
-            abc_table = sample_table[
-                (sample_table["mux_type"].isin([C.MUXType.TENX_FLEX_PROBE]))
-                & (sample_table["library_type"].isin([C.LibraryType.TENX_SC_ABC_FLEX]))
-            ].copy()
+            abc_table = FlexABCForm._legacy_abc_rows(sample_table).copy()
             abc_table["mux_barcode"] = parsing.map_columns(
                 abc_table, df, ["sample_name", "library_id"], "barcode_id"
             )
-            combined = pd.concat([abc_table, gex_table], ignore_index=True).reset_index(drop=True)
+            combined = pd.concat(
+                [abc_table, gex_table, FlexMuxForm.apex_abc_table(sample_table, gex_table)], ignore_index=True,
+            ).reset_index(drop=True)
             FlexMuxForm.update_barcodes(session, combined)
             return form.workflow.complete_to_lab_prep(tab="mux-tab")
         return route

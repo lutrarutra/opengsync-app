@@ -252,8 +252,11 @@ function plan_board_collapse_all() {
                 filter: "button, a, input, select, textarea, label, .plan-card-editor",
                 preventOnFilter: false,
                 ghostClass: "plan-card-ghost",
-                // over a card it would be linked with, the list stays still so the card can be dropped on it
-                onMove: function (event) { return link_pair(event.related) ? false : true; },
+                // over a card it would be linked with, the list stays still so the card can be dropped on it; judged
+                // by what is under the pointer, not event.related: in the free space after the last card (or before
+                // the first) related is that card, and refusing there left no room to drop into a flow cell whose
+                // end card is one to link with
+                onMove: function (event, original) { return link_pair(original && original.target) ? false : true; },
                 animation: 120,
                 // while dragging, collapsed flow cells show a drop area on their title row
                 onStart: function (event) { dragged = event.item; board.classList.add("plan-dragging"); },
