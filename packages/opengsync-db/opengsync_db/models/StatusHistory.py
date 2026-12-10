@@ -92,6 +92,38 @@ class StatusChange(Base):
         return f"StatusChange({self.entity_type} {self.entity_id}: {self.from_status} -> {self.to_status})"
 
 
+class ValueChange(Base):
+    """One change of a tracked value of one record: a measurement such as a Qubit concentration or a fragment
+    size (transitions.tracking.TRACKED_VALUES), under the run that made it, so it has a date and an author.
+
+    Only changes to records that already exist: a value a record is created with (a clone, an upload) is not a
+    measurement taken then. Values are kept as text."""
+    __tablename__ = "value_change"
+    __table_args__ = (
+        sa.Index("ix_value_change_entity_timestamp", "entity_type", "entity_id", "timestamp_utc"),
+    )
+
+    id: Mapped[int] = mapped_column(sa.Integer, default=None, primary_key=True)
+    run_id: Mapped[int] = mapped_column(sa.ForeignKey("operation_run.id", ondelete="CASCADE"), nullable=False, index=True)
+    run: Mapped["OperationRun"] = relationship("OperationRun", lazy="joined")
+
+    entity_type: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    """Table name, e.g. 'pool'."""
+    entity_id: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    attribute: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    """Column name, e.g. 'qubit_concentration'."""
+    old_value: Mapped[Optional[str]] = mapped_column(sa.String(64), nullable=True)
+    new_value: Mapped[Optional[str]] = mapped_column(sa.String(64), nullable=True)
+    timestamp_utc: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()"))
+
+    @property
+    def timestamp(self) -> datetime:
+        return localize(self.timestamp_utc)
+
+    def __str__(self) -> str:
+        return f"ValueChange({self.entity_type} {self.entity_id}.{self.attribute}: {self.old_value} -> {self.new_value})"
+
+
 # create_all (tests, fresh installs) installs the commit-time triggers; migrations carry their own copy.
 # DDL() %-formats its statement, so the % placeholders of RAISE are escaped.
 for _statement in transitions_sql.create_all_statements():

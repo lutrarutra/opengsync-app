@@ -114,19 +114,20 @@ class LoadFlowCellCombinedAction(HTMXForm):
             form: "LoadFlowCellCombinedAction" = Depends(LoadFlowCellCombinedAction.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
         ):
-            loaded = True
-            for lane in form.experiment.lanes:
-                lane.total_volume_ul = form.total_volume_ul.data
-                lane.sequencing_qubit_concentration = form.measured_qubit.data
-                lane.target_molarity = form.target_molarity.data
-                lane.phi_x = form.phi_x.data
-                if (lane_molarity := lane.original_molarity) is not None and lane.target_molarity is not None and lane.total_volume_ul is not None:
-                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane_molarity
-                else:
-                    loaded = False
-                session.save(lane)
-
+            # one run: the lanes' loading values (dated through value_change) and the status
             with run_operation(session, sequencing_ops.LOAD_FLOWCELL, subject=form.experiment):
+                loaded = True
+                for lane in form.experiment.lanes:
+                    lane.total_volume_ul = form.total_volume_ul.data
+                    lane.sequencing_qubit_concentration = form.measured_qubit.data
+                    lane.target_molarity = form.target_molarity.data
+                    lane.phi_x = form.phi_x.data
+                    if (lane_molarity := lane.original_molarity) is not None and lane.target_molarity is not None and lane.total_volume_ul is not None:
+                        lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane_molarity
+                    else:
+                        loaded = False
+                    session.save(lane)
+
                 if loaded:
                     form.experiment.status = C.ExperimentStatus.LOADED
                     session.save(form.experiment)

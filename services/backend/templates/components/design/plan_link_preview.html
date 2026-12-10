@@ -1,0 +1,28 @@
+{# What linking a card to a LIMS pool will do (plan_board.preview_plan_card_link); shown in the confirmation
+   dialog before the link is made. data-ok says whether it can be made. #}
+{% set design, pool, other = link.design, link.pool, link.other %}
+{% set plan = design.flow_cell_design %}
+<div class="plan-link-preview" data-ok="{{ 'false' if link.refusal else 'true' }}" data-warnings="{{ link.warnings | length }}">
+    {% if link.refusal %}
+    <p class="plan-link-refusal"><i class="bi bi-x-circle"></i> {{ link.refusal }}</p>
+    {% else %}
+    <p>Card <b>{{ design.name }}</b> will stand for LIMS pool <b>{{ pool.name }}</b> ({{ pool.type.label | lower }}, {{ pool.status.label }}{% if pool.seq_request %}, request {{ pool.seq_request.identifier }}{% endif %}).</p>
+    <ul>
+        <li>Its title becomes <b>{{ pool.name }}</b>, linked to the pool page.</li>
+        <li>Reads: {% if pool_reads is not none %}<b>{{ pool_reads | m_reads }} M</b> from the pool{% if card_reads is not none %} (card: {{ card_reads | m_reads }} M){% endif %}{% elif card_reads is not none %}{{ card_reads | m_reads }} M from the card (the pool has none){% else %}none known{% endif %}.</li>
+        {% if plan %}
+        <li>It stays on flow cell {{ plan.name }}.</li>
+        {% elif not (other and other.flow_cell_design) %}
+        <li>It moves to the LIMS pools column.</li>
+        {% endif %}
+        {% if other %}
+        <li>The pool already has a card: it is <b>merged into this one</b> and deleted.
+            {%- if link.num_entries %} Its {{ link.num_entries }} note{{ 's' if link.num_entries != 1 }} and to-do{{ 's' if link.num_entries != 1 }} move over.{% endif %}
+            {%- if link.taken %} Taken from it, as the card has none: {{ link.taken | join('; ') }}.{% endif %}
+            Where both have a value, the card's is kept.</li>
+        {% endif %}
+        <li>Cycles, notes and to-dos, date, hold and details stay on the card. The pool itself is not changed.</li>
+    </ul>
+    {% for warning in link.warnings %}<p class="plan-link-warning"><i class="bi bi-exclamation-triangle"></i> {{ warning }}</p>{% endfor %}
+    {% endif %}
+</div>

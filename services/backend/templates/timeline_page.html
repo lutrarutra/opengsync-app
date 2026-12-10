@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set active_page = "timeline-page" %}
+{# Lab > Timeline (server/core/timeline.py): a calendar of events from what the database records, in one of its
+   views (pools, samples, preps, projects). Single-day events are diamonds, ranges are bars; filled = happened,
+   hollow = ahead or under way. The dashboard has a panel per view (dashboard-insider.html). #}
+{% from "components/timeline_calendar.jinja2" import calendar_frame, timeline_legend %}
+{% block content %}
+<div class="page-content timeline-page">
+    {# the calendar: scrolls sideways and loads more weeks near either edge; only the rows scroll vertically.
+       The view switch, Today and zoom sit in the header's first column (static/js/timeline.js). #}
+    <div class="tlc" id="tl-calendar" data-url="{{ url_for('timeline_data') }}" data-today="{{ today.isoformat() }}" data-views='{{ views.items() | list | tojson }}'
+        data-user='{{ {"id": current_user.id, "name": current_user.name, "initials": current_user.initials} | tojson }}'
+        {% if view %}data-start-view="{{ view }}"{% endif %}
+        {% if show %}data-show="{{ show }}" data-show-url="{{ url_for('timeline_show') }}" data-page-url="{{ url_for('timeline_page') }}"{% endif %}>
+        {{ calendar_frame() }}
+        {# the search (its button is among the header's tools): find projects, requests, experiments, preps and
+           pools like the navbar search, pick one or more of any kinds, show them on their own (?show=…)
+           (static/js/timeline-search.js) #}
+        <div class="tls" id="tl-search" hidden role="dialog" aria-label="Find records to show on the timeline"
+            data-url="{{ url_for('timeline_search') }}" data-page-url="{{ url_for('timeline_page') }}" data-max="200"
+            data-kinds='{{ show_kinds | tojson }}'>
+            <form class="tls-form" role="search" autocomplete="off" onsubmit="return false;">
+                <i class="bi bi-search tls-icon" aria-hidden="true"></i>
+                <span class="tls-spinner spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <select name="kind" class="tls-kind" aria-label="Search in">
+                    <option value="all" selected>All</option>
+                    {% for search_kind in search_kinds %}<option value="{{ search_kind.key }}">{{ search_kind.plural }}</option>{% endfor %}
+                </select>
+                <input type="search" name="q" class="tls-input" placeholder="Search projects, requests, experiments, preps, pools…"
+                    maxlength="128" spellcheck="false" aria-label="Search" aria-controls="tl-search-results">
+                <button type="button" class="tls-close" data-tls="close" title="Close (Esc)" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+            </form>
+            <div class="tls-results gs-results" id="tl-search-results" role="listbox" aria-multiselectable="true" aria-label="Matches"></div>
+            <div class="tls-foot">
+                <div class="tls-picked" aria-label="Picked"></div>
+                <button type="button" class="tlc-btn" data-tls="clear" title="Unpick all">Clear</button>
+                <button type="button" class="btn btn-primary btn-sm tls-show" data-tls="show" title="Show the picked records on the timeline (Ctrl/⌘ + Enter)" disabled>Show</button>
+            </div>
+        </div>
+    </div>
+    {{ timeline_legend(event_types) }}
+</div>
+<script src="{{ url_for('static', filename='js/hover-card.js') }}"></script>
+<script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
+<script src="{{ url_for('static', filename='js/timeline-search.js') }}"></script>
+{% endblock content %}

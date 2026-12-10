@@ -10,6 +10,7 @@ from ..categories import FlowCellType, TaskStatus
 from ..core.EnumColumn import EnumColumn
 
 if TYPE_CHECKING:
+    from .Experiment import Experiment
     from .PoolDesign import PoolDesign
     from .TODOComment import TODOComment
 
@@ -22,8 +23,15 @@ class FlowCellDesign(Base):
     task_status: Mapped[TaskStatus] = mapped_column(EnumColumn[TaskStatus](TaskStatus), nullable=False, default=0, name="task_status_id", key="task_status")
     stored_flow_cell_type: Mapped[FlowCellType | None] = mapped_column(EnumColumn[FlowCellType](FlowCellType), nullable=True, default=None, name="flow_cell_type_id", key="stored_flow_cell_type")
 
+    experiment_id: Mapped[int | None] = mapped_column(sa.ForeignKey("experiment.id", ondelete="SET NULL"), nullable=True, default=None, unique=True, index=True)
+    experiment: Mapped["Experiment | None"] = relationship("Experiment", lazy="select")
+    """The experiment this design became (planning board); the experiment itself does not know."""
+    shared_lanes: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True, server_default=sa.true())
+    """Every pool split on every lane (Standard workflows), or lanes chosen per pool (XP workflows)."""
+
     pool_designs: Mapped[list["PoolDesign"]] = relationship("PoolDesign", lazy="select", back_populates="flow_cell_design")
-    comments: Mapped[list["TODOComment"]] = relationship("TODOComment", lazy="select", cascade="all, delete-orphan", order_by="TODOComment.timestamp_utc.desc()")
+    entries: Mapped[list["TODOComment"]] = relationship("TODOComment", lazy="select", cascade="all, delete-orphan", order_by="TODOComment.id")
+    """Notes and to-dos on the planning board's flow cell, oldest first (a note has no task_status)."""
 
     _num_m_reads: Mapped[float | None] = orm.query_expression()
 
@@ -74,7 +82,7 @@ class FlowCellDesign(Base):
             return self._r1_cycles
 
         if "pool_designs" in orm.attributes.instance_state(self).unloaded:
-            return max((pd.cycles_r1 for pd in self.pool_designs), default=0)
+            return max((pd.cycles_r1 for pd in self.pool_designs if pd.cycles_r1 is not None), default=0)
 
         if self._is_async_context():
             raise RuntimeError(
@@ -106,7 +114,7 @@ class FlowCellDesign(Base):
             return self._i1_cycles
 
         if "pool_designs" in orm.attributes.instance_state(self).unloaded:
-            return max((pd.cycles_i1 for pd in self.pool_designs), default=0)
+            return max((pd.cycles_i1 for pd in self.pool_designs if pd.cycles_i1 is not None), default=0)
 
         if self._is_async_context():
             raise RuntimeError(
@@ -138,7 +146,7 @@ class FlowCellDesign(Base):
             return self._i2_cycles
 
         if "pool_designs" in orm.attributes.instance_state(self).unloaded:
-            return max((pd.cycles_i2 for pd in self.pool_designs), default=0)
+            return max((pd.cycles_i2 for pd in self.pool_designs if pd.cycles_i2 is not None), default=0)
 
         if self._is_async_context():
             raise RuntimeError(
@@ -170,7 +178,7 @@ class FlowCellDesign(Base):
             return self._r2_cycles
 
         if "pool_designs" in orm.attributes.instance_state(self).unloaded:
-            return max((pd.cycles_r2 for pd in self.pool_designs), default=0)
+            return max((pd.cycles_r2 for pd in self.pool_designs if pd.cycles_r2 is not None), default=0)
 
         if self._is_async_context():
             raise RuntimeError(
@@ -207,10 +215,10 @@ class FlowCellDesign(Base):
         i2 = 0
 
         for pool_design in self.pool_designs:
-            r1 = max(r1, pool_design.cycles_r1)
-            r2 = max(r2, pool_design.cycles_r2)
-            i1 = max(i1, pool_design.cycles_i1)
-            i2 = max(i2, pool_design.cycles_i2)
+            r1 = max(r1, pool_design.cycles_r1 or 0)
+            r2 = max(r2, pool_design.cycles_r2 or 0)
+            i1 = max(i1, pool_design.cycles_i1 or 0)
+            i2 = max(i2, pool_design.cycles_i2 or 0)
 
         return f"{r1}-{i1}-{i2}-{r2}"
 

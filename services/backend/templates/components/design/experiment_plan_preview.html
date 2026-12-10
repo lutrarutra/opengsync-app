@@ -1,0 +1,42 @@
+{# Create Experiment form: what happens to the picked plan's pools (plan_board.experiment_preview) #}
+{% set wf = preview.workflow %}
+<div class="experiment-plan-preview">
+    <div class="experiment-plan-preview-head">
+        <b>{{ preview.plan.name }}</b>
+        {% if wf %}· {{ wf.label }} ({{ wf.flow_cell_type.num_lanes }} lane{% if wf.flow_cell_type.num_lanes != 1 %}s{% endif %} × {{ wf.flow_cell_type.max_m_reads_per_lane | m_reads }} M, {{ "shared lanes" if wf.combined_lanes else "separate lanes" }}){% else %}· choose a workflow to see the lanes{% endif %}
+        · {{ preview.num_added }} of {{ preview.rows | length }} pool{% if preview.rows | length != 1 %}s{% endif %} added now
+    </div>
+    {% for warning in preview.warnings %}<div class="experiment-plan-warning"><i class="bi bi-exclamation-triangle"></i> {{ warning }}</div>{% endfor %}
+
+    {% if preview.rows %}
+    <table class="table table-sm experiment-plan-table">
+        <thead><tr><th>Pool</th><th class="text-end">Reads</th><th>Lanes</th><th>What happens</th></tr></thead>
+        <tbody>
+            {% for row in preview.rows %}
+            {% set pool = row.design.pool %}
+            <tr class="{% if not row.added %}text-body-secondary{% endif %}">
+                <td>{% if pool %}{{ pool.name }}{% else %}{{ row.design.name }}{% endif %}</td>
+                <td class="text-end">{% if row.num_m_reads %}{{ row.num_m_reads | m_reads }} M{% endif %}</td>
+                <td>{% for n in row.lanes %}<span class="experiment-plan-lane {% if not row.added %}later{% endif %}">L{{ n }}</span>{% endfor %}</td>
+                <td>{% if row.added %}<i class="bi bi-check-circle-fill text-success"></i> {% endif %}{{ row.note }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="text-body-secondary">No pools are planned on it yet.</div>
+    {% endif %}
+
+    {% if preview.lanes %}
+    <div class="experiment-plan-lanes">
+        {% for n, on, m in preview.lanes %}
+        {% set cap = wf.flow_cell_type.max_m_reads_per_lane %}
+        <div class="experiment-plan-lane-box {% if cap and m > cap %}over{% endif %}">
+            <div class="experiment-plan-lane-title">Lane {{ n }} <span title="Reads of the pools added now">{{ m | m_reads }} / {{ cap | m_reads }} M</span></div>
+            {% for row in on %}<div class="{% if not row.added %}text-body-secondary{% endif %}">{{ row.design.pool.name if row.design.pool else row.design.name }}{% if not row.added %} <i>(later)</i>{% endif %}</div>{% else %}<div class="text-body-secondary">empty</div>{% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    <div class="text-body-secondary small">The experiment keeps the plan, locked: from then on its pools and lanes are changed on the experiment page; notes and to-dos stay on the Design page.</div>
+</div>

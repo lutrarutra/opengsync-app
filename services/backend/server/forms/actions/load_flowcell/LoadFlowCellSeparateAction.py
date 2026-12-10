@@ -114,23 +114,23 @@ class LoadFlowCellSeparateAction(HTMXForm):
             form: "LoadFlowCellSeparateAction" = Depends(LoadFlowCellSeparateAction.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
         ):
-            for entry in form.fields:
-                lane = session.first(Q.lane.select(id=entry.lane_id.data))
-                # Only this experiment's lanes (the access check covered this experiment only)
-                if lane is None or lane.experiment_id != form.experiment.id:
-                    raise exc.NotFoundException(f"Lane with id {entry.lane_id.data} not found in this experiment.")
-                lane.target_molarity = entry.target_molarity.data
-                lane.total_volume_ul = entry.total_volume_ul.data
-                lane.sequencing_qubit_concentration = entry.measured_qubit.data
-                lane.phi_x = entry.phi_x.data
-                if lane.total_volume_ul is not None and lane.target_molarity is not None and lane.original_molarity is not None:
-                    lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane.original_molarity
-                session.save(lane)
-
-            # As legacy: LOADED once every lane of the experiment is loaded (not only the posted ones)
-            all_lanes_loaded = all(lane.is_loaded() for lane in form.experiment.lanes)
+            # one run: the lanes' loading values (dated through value_change) and the status
             with run_operation(session, sequencing_ops.LOAD_FLOWCELL, subject=form.experiment):
-                if all_lanes_loaded:
+                for entry in form.fields:
+                    lane = session.first(Q.lane.select(id=entry.lane_id.data))
+                    # Only this experiment's lanes (the access check covered this experiment only)
+                    if lane is None or lane.experiment_id != form.experiment.id:
+                        raise exc.NotFoundException(f"Lane with id {entry.lane_id.data} not found in this experiment.")
+                    lane.target_molarity = entry.target_molarity.data
+                    lane.total_volume_ul = entry.total_volume_ul.data
+                    lane.sequencing_qubit_concentration = entry.measured_qubit.data
+                    lane.phi_x = entry.phi_x.data
+                    if lane.total_volume_ul is not None and lane.target_molarity is not None and lane.original_molarity is not None:
+                        lane.library_volume_ul = lane.total_volume_ul * lane.target_molarity / lane.original_molarity
+                    session.save(lane)
+
+                # As legacy: LOADED once every lane of the experiment is loaded (not only the posted ones)
+                if all(lane.is_loaded() for lane in form.experiment.lanes):
                     form.experiment.status = C.ExperimentStatus.LOADED
                     session.save(form.experiment)
 

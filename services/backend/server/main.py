@@ -1,3 +1,5 @@
+import datetime as dt
+
 from fastapi import FastAPI, APIRouter, HTTPException, Query, Depends, exceptions as fastapi_exc
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -8,7 +10,7 @@ from loguru import logger
 
 from opengsync_db import exceptions as db_exc, models
 
-from .core import lifespan, config, middleware, dependencies, exceptions as exc, context, responses
+from .core import lifespan, config, middleware, dependencies, exceptions as exc, context, responses, timeline
 from . import routes
 
 
@@ -68,7 +70,11 @@ def dashboard(
     current_user: models.User = Depends(dependencies.require_user)
 ):
     if current_user.is_insider:
-        return responses.html_response(template="dashboard-insider.html")
+        # the timeline panels (hidden until added from a group's ⋯ menu): one per timeline view, its relevant events only
+        relevant = {view: [kind for kind, t in timeline.EVENT_TYPES.items() if view in t.relevant] for view in timeline.VIEWS}
+        return responses.html_response(
+            template="dashboard-insider.html", today=dt.date.today(), timeline_views=timeline.VIEWS, timeline_relevant=relevant,
+        )
     return responses.html_response(template="dashboard-user.html")
     
 

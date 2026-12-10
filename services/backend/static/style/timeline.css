@@ -1,0 +1,1454 @@
+/* Lab > Timeline (templates/timeline_page.html): one track per batch with its events; single-day events are
+   diamonds, ranges are bars; filled = happened, hollow = planned. --today and --run are percentages along the track. */
+.timeline-page {
+    --tl-accent: var(--color-cemm-blue);
+    --tl-warn: #d9730d;
+    --tl-today: #dc3545;
+    --tl-label-width: 280px; /* LABEL_W in static/js/timeline.js */
+    /* the levels, back to front: the page (between and below the groups), a group's bar, the label cells, the
+       calendar rows */
+    --tl-page: #e9ecef;
+    --tl-bar: color-mix(in srgb, var(--color-cemm-blue) 9%, white);
+    --tl-bar-hover: color-mix(in srgb, var(--color-cemm-blue) 15%, white);
+    --tl-bar-line: color-mix(in srgb, var(--color-cemm-blue) 28%, white);
+    --tl-label-bg: #f4f6f8; /* the label column, set apart from the calendar */
+    --tl-row-bg: var(--color-white, #fff);
+    /* event colours */
+    --tl-submitted: var(--color-gray-600);
+    --tl-accepted: var(--color-cemm-secondary);
+    --tl-received: #7b5ea7;
+    --tl-samples-stored: #4e3a78; /* the request's samples stored: a darker received purple */
+    --tl-libraries-pooled: var(--color-cemm-blue-dark); /* after prep (CEMM blue): the libraries pooled */
+    --tl-prep-completed: var(--color-cemm-blue-darker); /* the prep's ends: started in its blue, completed darker */
+    --tl-prep: var(--color-cemm-blue); /* library prep, and the prepared meters by the names */
+    --tl-pool-stored: var(--color-cemm-green-dark);
+    --tl-sequencing: var(--color-cemm-green);
+    --tl-project-created: #6c8aa6;
+    --tl-project-sequenced: var(--color-cemm-green-dark); /* goes with sequencing */
+    --tl-released: #c2185b;
+    --tl-board: #a0785a; /* put on the planning board */
+    --tl-comment: #5f6b7a; /* comments: slate, quieter than the steps */
+    --tl-file: #b8860b; /* files uploaded: ochre */
+    --tl-measured: #20a39e; /* QC values entered: the QC teal */
+    --tl-qc-completed: #14706c; /* a QC-only request finished by its QC prep: a darker QC teal */
+    --tl-checked: #2b8a3e; /* checklist steps: green */
+    --tl-active: #5b6ee1; /* open stretches: indigo, apart from prep blue, received purple and sequencing green */
+
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden !important;
+    padding: 0;
+}
+
+.timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+}
+
+.timeline-example-tag {
+    display: inline-block;
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 3px;
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-cemm-red-dark);
+    background-color: #fbeaea;
+}
+
+.timeline-legend,
+.timeline-summary,
+.timeline-preps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    font-size: 0.8rem;
+    color: var(--color-gray-600);
+
+    > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+}
+
+.tl-legend-sep {
+    padding-left: 10px;
+    border-left: 1px solid var(--color-gray-300);
+}
+
+.timeline-summary {
+    font-size: 0.875rem;
+
+    b {
+        color: var(--color-gray-900);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .late b {
+        color: var(--tl-warn);
+    }
+}
+
+.timeline-preps {
+    gap: 4px 6px;
+}
+
+.timeline-preps-label {
+    margin-right: 4px;
+    font-size: 0.72rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.tl-prep-total {
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--color-gray-300);
+    background-color: var(--color-white, #fff);
+    color: var(--color-gray-800);
+
+    b {
+        font-weight: 600;
+        color: var(--tl-warn);
+        font-variant-numeric: tabular-nums;
+    }
+
+    small {
+        color: var(--color-gray-600);
+    }
+
+    &.done {
+        color: var(--color-gray-500);
+
+        b {
+            color: inherit;
+        }
+    }
+}
+
+/* the calendar: one scrolling canvas; labels stick to the left. --tlc-width, --tlc-week, --tlc-grid-offset and
+   --today (px) are set by static/js/timeline.js on each render. */
+.tlc {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background-color: var(--color-white, #fff);
+}
+
+/* while weeks load: a spinner on the edge being loaded (after the label column on the left), or in the middle */
+.tlc {
+    position: relative;
+}
+
+.tlc-spinner {
+    position: absolute;
+    top: 50%;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    color: var(--color-gray-700);
+    background-color: var(--color-white, #fff);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    pointer-events: none;
+
+    &.left {
+        left: calc(var(--tl-label-width) + 12px);
+        transform: translateY(-50%);
+    }
+
+    &.right {
+        right: 18px;
+        transform: translateY(-50%);
+    }
+
+    &.middle {
+        left: calc(var(--tl-label-width) + (100% - var(--tl-label-width)) / 2);
+        transform: translate(-50%, -50%);
+    }
+}
+
+/* the date header: no scrollbars of its own, scrolled by static/js/timeline.js with the rows */
+/* the header strip: the tools over the label column, then the dates, which scroll sideways with their scrollbar
+   under them only; the rows follow them (static/js/timeline.js) */
+.tlc-head {
+    flex: none;
+    display: flex;
+    overflow: hidden;
+    border-bottom: 1px solid var(--color-gray-200);
+}
+
+.tlc-head-tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    width: var(--tl-label-width);
+    padding: 3px 10px;
+    background-color: var(--tl-label-bg);
+    border-right: 1px solid var(--color-gray-300);
+}
+
+.tlc-head-dates {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-white, #fff);
+}
+
+/* scrolled by the code: the window below, the wheel, Today and zoom */
+.tlc-head-scroll {
+    overflow: hidden;
+}
+
+/* under the dates: the weeks loaded, with a window over those in view (drag it; drag its edges to zoom) */
+.tlc-brush {
+    position: relative;
+    flex: none;
+    height: 14px;
+    margin: 0 6px 4px;
+    border-radius: 7px;
+    background-color: var(--color-gray-100);
+    box-shadow: inset 0 0 0 1px var(--color-gray-200);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+}
+
+.tlc-brush-today {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background-color: var(--tl-today);
+    z-index: 1;
+    pointer-events: none;
+}
+
+.tlc-brush-window {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--color-cemm-blue) 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-cemm-blue) 60%, white);
+    cursor: grab;
+
+    &:hover,
+    .dragging & {
+        background-color: color-mix(in srgb, var(--color-cemm-blue) 32%, transparent);
+    }
+
+    .dragging-move & {
+        cursor: grabbing;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--color-cemm-blue-dark);
+        outline-offset: 1px;
+    }
+}
+
+/* the edges: wide enough to grab, with a small grip */
+.tlc-brush-edge {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 10px;
+    cursor: ew-resize;
+
+    &.left { left: -4px; }
+    &.right { right: -4px; }
+
+    &::after {
+        content: "";
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        left: 4px;
+        width: 2px;
+        border-radius: 1px;
+        background-color: color-mix(in srgb, var(--color-cemm-blue-dark) 70%, white);
+    }
+}
+
+.dragging-left,
+.dragging-right {
+    cursor: ew-resize;
+}
+
+.tlc-head-canvas {
+    width: var(--tlc-width, 0px);
+}
+
+/* Today and zoom, in the header's first column */
+.tlc-tools {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 0.72rem;
+
+    > .tlc-status {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+/* the header's tools (view dropdown, Today, zoom): small flat buttons on one line in the label column; a
+   segmented group (.tlc-seg) shares one border */
+.tlc-btn {
+    flex: none;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    background-color: var(--color-white, #fff);
+    color: var(--color-gray-700);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 22px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+        background-color: var(--color-gray-100);
+        color: var(--color-gray-900);
+    }
+
+    &:focus-visible {
+        position: relative;
+        outline: 2px solid var(--color-cemm-blue-dark);
+        outline-offset: -2px;
+    }
+
+    &:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    > .bi {
+        font-size: 0.7rem;
+    }
+}
+
+/* the view dropdown: as tall as the buttons, sized to its longest option */
+.tlc-select {
+    flex: none;
+    height: 24px;
+    padding: 0 22px 0 7px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    background: var(--color-white, #fff) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23495057' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center / 10px;
+    appearance: none;
+    color: var(--color-gray-800);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+        border-color: var(--color-gray-400);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--color-cemm-blue-dark);
+        outline-offset: 1px;
+    }
+}
+
+/* in place of the dropdown in a dashboard panel (one view): its name and active rows */
+.tlc-view-name {
+    flex: none;
+    color: var(--color-gray-800);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* a timeline in a dashboard panel (dashboard-insider.html): as tall as the panel, a narrower label column, no
+   legend (relevant events only; their hover cards say what they are) */
+.timeline-page.tl-embedded {
+    --tl-label-width: 220px;
+    height: 100%;
+}
+
+/* in place of the dropdown when showing chosen records (?show=…): what is shown, and ✕ back to the views */
+.tlc-show {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 2px 0 7px;
+    border: 1px solid color-mix(in srgb, var(--tl-active) 45%, white);
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--tl-active) 10%, white);
+    color: var(--color-gray-800);
+    font-weight: 600;
+
+    > .bi {
+        flex: none;
+        color: var(--tl-active);
+    }
+
+    > .tlc-show-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    > a {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        color: var(--color-gray-600);
+        text-decoration: none;
+
+        &:hover {
+            background-color: color-mix(in srgb, var(--tl-active) 20%, white);
+            color: var(--color-gray-900);
+        }
+    }
+}
+
+.tlc-seg {
+    display: inline-flex;
+    flex: none;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    overflow: hidden;
+
+    > .tlc-btn {
+        height: 22px;
+        border: 0;
+        border-radius: 0;
+
+        + .tlc-btn {
+            border-left: 1px solid var(--color-gray-300);
+        }
+    }
+}
+
+/* a view with no rows */
+.tlc-empty {
+    position: sticky;
+    left: 0;
+    width: max-content;
+    padding: 24px 16px;
+    font-size: 0.875rem;
+}
+
+.timeline-legend > span[hidden] {
+    display: none;
+}
+
+/* Relevant / All: first in the legend, set off from the event types */
+.tl-legend-filter {
+    padding-right: 10px;
+    border-right: 1px solid var(--color-gray-300);
+
+    .tlc-btn[aria-pressed="true"] {
+        background-color: color-mix(in srgb, var(--tl-active) 25%, white);
+        color: var(--color-gray-900);
+    }
+}
+
+.timeline-page > .timeline-legend {
+    flex: none;
+    padding: 6px 10px;
+    background-color: var(--color-white, #fff);
+    border-top: 1px solid var(--color-gray-200);
+}
+
+.tlc-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-x: contain;
+    /* the page: between the groups and below the last one */
+    background-color: var(--tl-page);
+}
+
+.tlc-canvas {
+    width: calc(var(--tl-label-width) + var(--tlc-width, 0px));
+}
+
+/* groups follow each other directly: each one's bar is the divider (no gap or top line above it) */
+.tlc-body-canvas {
+    display: grid;
+    padding-bottom: 8px;
+}
+
+.tlc-group {
+    background-color: var(--tl-row-bg);
+    border-bottom: 1px solid var(--color-gray-300);
+
+    &.tl-unplanned {
+        border-bottom-style: dashed;
+    }
+}
+
+.tlc-row {
+    display: flex;
+    align-items: center;
+}
+
+/* the row under the pointer, label and calendar together, in a bright tint so it reads across; a bar on the
+   label's left edge marks it too */
+.tlc-body-canvas .tlc-row:not(.tl-bar):hover {
+    --tl-row-hover: #fff1b8;
+    background-color: var(--tl-row-hover);
+
+    > .tlc-label {
+        background-color: var(--tl-row-hover);
+        box-shadow: inset 3px 0 0 var(--color-cemm-yellow-dark, #e0a800);
+    }
+}
+
+.tlc-label {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    flex: none;
+    width: var(--tl-label-width);
+    align-self: stretch;
+    padding: 3px 10px;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    background-color: var(--tl-label-bg);
+    border-right: 1px solid var(--color-gray-300);
+
+    b {
+        font-size: 0.9rem;
+        font-weight: 600;
+    }
+
+    small {
+        display: block;
+        font-size: 0.75rem;
+        color: var(--color-gray-600);
+    }
+}
+
+.tlc-axis {
+    background-color: var(--color-white, #fff);
+
+    .tlc-track {
+        height: 38px;
+        background-image: none;
+
+        &::before {
+            display: none;
+        }
+    }
+}
+
+.tlc-month {
+    position: absolute;
+    top: 3px;
+    padding-left: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--color-gray-800);
+    border-left: 1px solid var(--color-gray-400);
+}
+
+.tlc-week,
+.tlc-day {
+    position: absolute;
+    bottom: 3px;
+    font-family: var(--bs-font-monospace);
+    font-size: 0.7rem;
+    color: var(--color-gray-600);
+}
+
+.tlc-week {
+    padding-left: 3px;
+}
+
+.tlc-day {
+    text-align: center;
+
+    &.monday {
+        color: var(--color-gray-900);
+        font-weight: 600;
+    }
+
+    &.weekend {
+        color: var(--color-gray-400);
+    }
+}
+
+/* one track per row: week grid, today (dashed), the flow cell's run start (solid) */
+.tlc-track {
+    position: relative;
+    flex: none;
+    width: var(--tlc-width, 0px);
+    height: 32px;
+    background-image: linear-gradient(to right, var(--color-gray-300) 1px, transparent 1px);
+    background-size: var(--tlc-week, 100px) 100%;
+    background-position-x: var(--tlc-grid-offset, 0px);
+
+    &::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--today);
+        border-left: 1.5px dashed var(--tl-today);
+    }
+
+    .tl-has-run &::after {
+        content: "";
+        position: absolute;
+        top: -3px;
+        bottom: -3px;
+        left: var(--run);
+        border-left: 2px solid var(--tl-sequencing);
+        opacity: 0.5;
+    }
+}
+
+.tlc-group-head .tlc-track {
+    height: 34px;
+}
+
+.tl-mono,
+.tl-bar-label {
+    font-family: var(--bs-font-monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+.tl-warn {
+    color: var(--tl-warn);
+}
+
+/* today: the day number in red when days are shown, else a small red mark under the dates; the line below matches */
+.tlc-day.today {
+    color: var(--tl-today);
+    font-weight: 700;
+}
+
+.tl-today-mark {
+    position: absolute;
+    bottom: 0;
+    transform: translateX(-50%);
+    border-inline: 5px solid transparent;
+    border-bottom: 6px solid var(--tl-today);
+}
+
+/* events: single days on the upper lane with library prep; the ready-to-load window on the lower lane */
+.tl-ev {
+    position: absolute;
+    box-sizing: border-box;
+    --ev: var(--tl-accent);
+    border: 1.5px solid var(--ev);
+
+    &.submitted { --ev: var(--tl-submitted); }
+    &.accepted { --ev: var(--tl-accepted); }
+    &.received { --ev: var(--tl-received); }
+    &.samples_stored { --ev: var(--tl-samples-stored); }
+    &.libraries_pooled { --ev: var(--tl-libraries-pooled); }
+    &.prep_started { --ev: var(--tl-prep); }
+    &.prep_completed { --ev: var(--tl-prep-completed); }
+    &.prep { --ev: var(--tl-prep); }
+    &.pool_stored { --ev: var(--tl-pool-stored); }
+    &.ready { --ev: var(--tl-accent); }
+    &.sequencing { --ev: var(--tl-sequencing); }
+    &.delivery_planned { --ev: #fd7e14; }
+    &.qc { --ev: #20a39e; }
+    &.created { --ev: var(--color-gray-500); }
+    &.finished { --ev: var(--color-cemm-yellow-dark); }
+    &.project_created { --ev: var(--tl-project-created); }
+    &.project_sequenced { --ev: var(--tl-project-sequenced); }
+    &.qc_completed { --ev: var(--tl-qc-completed); }
+    &.released { --ev: var(--tl-released); }
+    &.board { --ev: var(--tl-board); }
+    &.comment { --ev: var(--tl-comment); }
+    &.file { --ev: var(--tl-file); }
+    &.measured { --ev: var(--tl-measured); }
+    &.checked { --ev: var(--tl-checked); }
+}
+
+.tl-point {
+    top: 4px;
+    width: 10px;
+    height: 10px;
+    transform: translateX(-50%) rotate(45deg);
+    background-color: var(--ev);
+    z-index: 2;
+
+    &.planned {
+        background-color: var(--color-white, #fff);
+    }
+
+    /* small events (comments, files, QC values, checklist steps): small marks on the lower lane, below the
+       steps, one per kind and day: a dot, a square, a triangle, a ring */
+    &.tl-small {
+        top: auto;
+        bottom: 7px;
+        width: 7px;
+        height: 7px;
+        border: 1px solid var(--color-white, #fff);
+        border-radius: 50%;
+        transform: translateX(-50%);
+        box-shadow: 0 0 0 1px var(--ev);
+
+        &.file {
+            border-radius: 1px;
+        }
+
+        &.measured {
+            width: 8px;
+            border: 0;
+            box-shadow: none;
+            clip-path: polygon(50% 0, 100% 100%, 0 100%);
+        }
+
+        &.checked {
+            border: 2px solid var(--ev);
+            background-color: var(--color-white, #fff);
+            box-shadow: none;
+        }
+    }
+}
+
+.tl-range {
+    border-radius: 3px;
+    overflow: hidden;
+
+    &.prep {
+        top: 6px;
+        height: 7px;
+        background-color: color-mix(in srgb, var(--ev) 25%, white);
+
+        &.planned {
+            border-style: dashed;
+        }
+    }
+
+    &.ready {
+        top: 17px;
+        height: 11px;
+
+        &.firm { background-color: var(--ev); }
+        &.booked { background-color: color-mix(in srgb, var(--ev) 45%, white); }
+        &.soft {
+            border-style: dashed;
+            background: repeating-linear-gradient(135deg, var(--ev) 0 2px, transparent 2px 6px);
+        }
+    }
+
+    /* the ranges of a group head (sequencing) sit in the middle */
+    &.sequencing {
+        top: 8px;
+        height: 18px;
+        min-width: 6px;
+        background-color: var(--ev);
+
+        &.planned {
+            background: repeating-linear-gradient(135deg, var(--ev) 0 2px, var(--color-white, #fff) 2px 5px);
+        }
+    }
+}
+
+/* a stretch the row was open (active): a soft band behind its events with a firm line along the bottom; one
+   still open runs to today and has no right end */
+.tl-active {
+    --active: var(--tl-active);
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    min-width: 3px;
+    border-radius: 4px;
+    border-bottom: 3px solid color-mix(in srgb, var(--active) 70%, white);
+    background-color: color-mix(in srgb, var(--active) 13%, transparent);
+
+    &.ongoing {
+        border-radius: 4px 0 0 4px;
+        background-image: linear-gradient(to right, transparent calc(100% - 24px), color-mix(in srgb, var(--active) 12%, transparent));
+    }
+}
+
+.tl-legend-active {
+    position: static;
+    display: inline-block;
+    flex: none;
+    width: 16px;
+    height: 10px;
+    border-bottom-width: 2px;
+}
+
+.hc-head.active {
+    --hc-accent: var(--tl-active);
+}
+
+/* the done part of a range under way (library prep: the share of libraries prepared) */
+.tl-range-done {
+    display: block;
+    height: 100%;
+    background-color: var(--ev);
+}
+
+.tl-late {
+    position: absolute;
+    top: 17px;
+    height: 11px;
+    border-radius: 0 3px 3px 0;
+    border: 1px solid var(--tl-warn);
+    background: repeating-linear-gradient(135deg, var(--tl-warn) 0 2px, #fdebd9 2px 6px);
+    z-index: 1;
+}
+
+.tl-bar-label {
+    position: absolute;
+    top: 15px;
+    padding-left: 6px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+    color: var(--color-gray-600);
+
+    &.late {
+        color: var(--tl-warn);
+    }
+}
+
+/* legend swatches: the same shapes, not positioned */
+.tl-legend-ev {
+    position: static;
+    display: inline-block;
+    flex: none;
+
+    &.tl-point {
+        transform: rotate(45deg);
+        margin: 0 2px;
+
+        &.tl-small {
+            transform: none;
+        }
+    }
+
+    &.tl-range {
+        width: 22px;
+        height: 10px;
+
+        &.prep { height: 7px; }
+    }
+
+    &.tl-late-swatch {
+        border-color: var(--tl-warn);
+        background: repeating-linear-gradient(135deg, var(--tl-warn) 0 2px, #fdebd9 2px 6px);
+    }
+}
+
+/* libraries prepared out of all, per batch */
+.tl-prep {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: 0.72rem;
+    color: var(--color-gray-700);
+
+    b {
+        font-weight: 600;
+        color: var(--tl-warn);
+    }
+
+    &.done {
+        color: var(--color-cemm-blue-darker);
+    }
+}
+
+.tl-prep-meter {
+    display: inline-block;
+    width: 48px;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: var(--color-gray-300);
+
+    i {
+        display: block;
+        height: 100%;
+        background-color: var(--tl-prep);
+    }
+}
+
+.tlc-label a {
+    color: inherit;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+.tlc-row-title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* a label is two lines: title (with prep progress on the right), then details; both cut off, never wrapped */
+.tlc-label {
+    padding-block: 1px;
+    line-height: 1.25;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+
+    small {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.tlc-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+
+    > b,
+    > .tlc-row-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    > .tl-assignees {
+        flex: none;
+    }
+
+    > .tl-prep {
+        flex: none;
+        margin-top: 0;
+    }
+}
+
+.tl-prep-meter {
+    width: 32px;
+    height: 5px;
+}
+
+.tlc-track,
+.tlc-group-head .tlc-track {
+    height: 30px;
+}
+
+/* a planning board card without a pool yet: only talked about */
+.tlc-row-title.pool-design {
+    font-style: italic;
+    color: var(--color-gray-700);
+
+    > .bi {
+        margin-right: 4px;
+        font-size: 0.75em;
+        font-style: normal;
+        color: var(--color-gray-500);
+    }
+}
+
+/* the Stale group: dead ends kept out of the way (collapsed until opened), drawn faded */
+.tlc-group.tl-stale {
+    border-bottom-style: dashed;
+
+    .tlc-group-head b {
+        color: var(--color-gray-600);
+        font-weight: 600;
+    }
+
+    .tlc-row:not(.tlc-group-head) .tlc-track {
+        opacity: 0.55;
+    }
+}
+
+/* pool names by type: internal (prepared here) green, external (made by the customer) blue */
+.tlc-row-title.pool-internal {
+    color: var(--color-cemm-green-dark);
+}
+
+.tlc-row-title.pool-external {
+    color: var(--color-cemm-secondary-darker);
+}
+
+/* hover cards of calendar events: the head's accent is the event's colour */
+.hc-head {
+    &.submitted { --hc-accent: var(--tl-submitted); }
+    &.accepted { --hc-accent: var(--tl-accepted); }
+    &.received { --hc-accent: var(--tl-received); }
+    &.samples_stored { --hc-accent: var(--tl-samples-stored); }
+    &.libraries_pooled { --hc-accent: var(--tl-libraries-pooled); }
+    &.prep_started { --hc-accent: var(--tl-prep); }
+    &.prep_completed { --hc-accent: var(--tl-prep-completed); }
+    &.prep { --hc-accent: var(--tl-prep); }
+    &.pool_stored { --hc-accent: var(--tl-pool-stored); }
+    &.sequencing { --hc-accent: var(--tl-sequencing); }
+    &.delivery_planned { --hc-accent: #fd7e14; }
+    &.qc { --hc-accent: #20a39e; }
+    &.created { --hc-accent: var(--color-gray-500); }
+    &.finished { --hc-accent: var(--color-cemm-yellow-dark); }
+    &.project_created { --hc-accent: var(--tl-project-created); }
+    &.project_sequenced { --hc-accent: var(--tl-project-sequenced); }
+    &.qc_completed { --hc-accent: var(--tl-qc-completed); }
+    &.released { --hc-accent: var(--tl-released); }
+    &.board { --hc-accent: var(--tl-board); }
+    &.comment { --hc-accent: var(--tl-comment); }
+    &.file { --hc-accent: var(--tl-file); }
+    &.measured { --hc-accent: var(--tl-measured); }
+    &.checked { --hc-accent: var(--tl-checked); }
+
+    > .tl-ev {
+        flex: none;
+    }
+}
+
+/* a comments card: each comment's author and time over its text, full width */
+.hc-details.hc-notes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+
+    dt {
+        margin-top: 6px;
+        font-size: 0.72rem;
+
+        &:first-child {
+            margin-top: 0;
+        }
+    }
+
+    dd {
+        white-space: pre-line;
+    }
+}
+
+.tl-ev[data-hc] {
+    cursor: default;
+
+    &:focus-visible {
+        outline: 2px solid var(--color-cemm-blue-dark);
+        outline-offset: 2px;
+    }
+}
+
+/* "done/total" before the bar, right-aligned in a fixed width so the bars line up */
+.tl-prep-count {
+    min-width: 4.5em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* collapse chevrons of groups; a collapsed group keeps its header row (and its events) */
+.tlc-toggle {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-left: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--color-gray-600);
+    font-size: 0.75rem;
+    line-height: 18px;
+    cursor: pointer;
+
+    &:hover {
+        color: var(--color-gray-900);
+        background-color: var(--color-gray-200);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--color-cemm-blue-dark);
+    }
+}
+
+/* a group's head: a tinted bar on one line, folding the group at a click. .tl-bar-wide (no events of its own: Not on
+   an experiment, Planned, Stale, prep types) spans the whole width with its text kept in view; an experiment's keeps
+   its text in the label column and its events in the calendar part, without the week lines */
+.tlc-group-head.tl-bar {
+    /* stays at the top of the rows while its group is scrolled through; the next group's bar takes its place (a
+       sticky element stays inside its parent, the group) */
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background-color: var(--tl-bar);
+    border-bottom: 1px solid var(--tl-bar-line);
+    cursor: pointer;
+
+    &:hover,
+    &:hover .tlc-band {
+        background-color: var(--tl-bar-hover);
+    }
+
+    .tlc-track {
+        background-image: none;
+
+        &::before {
+            display: none;
+        }
+    }
+}
+
+.tlc-band {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 10px;
+    white-space: nowrap;
+    background-color: var(--tl-bar);
+
+    /* beside events: as wide as the label column, cut off with an ellipsis */
+    .tl-bar:not(.tl-bar-wide) > & {
+        flex: none;
+        width: var(--tl-label-width);
+        align-self: stretch;
+        overflow: hidden;
+        border-right: 1px solid var(--tl-bar-line);
+
+        small {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+
+    b {
+        flex: none;
+    }
+
+    b {
+        font-size: 0.9rem;
+        font-weight: 600;
+    }
+
+    b a {
+        color: inherit;
+        text-decoration: none;
+
+        &:hover {
+            text-decoration: underline;
+        }
+    }
+
+    small {
+        font-size: 0.75rem;
+        color: var(--color-gray-600);
+    }
+}
+
+/* a collapsed group's sub line names its rows, so it says what is hidden */
+.tlc-group.collapsed .tlc-group-head .tlc-band small {
+    font-style: italic;
+}
+
+/* the search (templates/timeline_page.html #tl-search, static/js/timeline-search.js): a panel over the rows under
+   the header's search button, styled like the navbar search (global-search.css: .gs-result, .gs-badge, kind colours);
+   its matches are picked (a checkbox) rather than followed, and the picks gather in the footer */
+.tls {
+    position: absolute;
+    top: 62px;
+    left: 8px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    width: min(640px, calc(100% - 16px));
+    max-height: calc(100% - 70px);
+    border: 1px solid var(--color-gray-300);
+    border-radius: 8px;
+    background-color: var(--color-white, #fff);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08);
+    overflow: hidden;
+
+    &[hidden] {
+        display: none;
+    }
+}
+
+.tls-form {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-bottom: 1px solid var(--color-gray-200);
+
+    > .tls-icon {
+        color: var(--color-gray-500);
+    }
+
+    > .tls-spinner {
+        display: none;
+        width: 14px;
+        height: 14px;
+        border-width: 2px;
+        color: var(--color-gray-500);
+    }
+
+    &.loading {
+        > .tls-icon {
+            display: none;
+        }
+
+        > .tls-spinner {
+            display: inline-block;
+        }
+    }
+}
+
+.tls-kind {
+    flex: none;
+    height: 28px;
+    padding: 0 22px 0 8px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    background: var(--color-gray-50, #f8f9fa) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23495057' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center / 10px;
+    appearance: none;
+    color: var(--color-gray-800);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tls-input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    border: 0;
+    outline: none;
+    background: none;
+    font-size: 0.9rem;
+}
+
+.tls-close {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-gray-600);
+
+    &:hover {
+        background-color: var(--color-gray-100);
+        color: var(--color-gray-900);
+    }
+}
+
+.tls-results {
+    flex: 1 1 auto;
+    min-height: 60px;
+    overflow-y: auto;
+    padding: 4px 0;
+}
+
+/* a match: checkbox, kind, name, detail, and an arrow opening its page (.gs-result's grid, one column more) */
+.gs-result.tls-result {
+    grid-template-columns: 18px 84px minmax(0, 1fr) auto 22px;
+    cursor: pointer;
+    user-select: none;
+
+    > .tls-check {
+        margin: 0;
+        pointer-events: none;
+    }
+
+    &[aria-selected="true"] {
+        background-color: color-mix(in srgb, var(--gs-kind) 6%, white);
+    }
+
+    > .tls-open {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        color: var(--color-gray-500);
+        font-size: 0.75rem;
+        opacity: 0;
+
+        &:hover {
+            background-color: var(--color-gray-200);
+            color: var(--color-gray-900);
+        }
+    }
+
+    &:hover > .tls-open,
+    &.active > .tls-open,
+    > .tls-open:focus-visible {
+        opacity: 1;
+    }
+}
+
+/* the picks (any kinds), then Clear and Show */
+.tls-foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--color-gray-200);
+    background-color: var(--tl-label-bg);
+}
+
+.tls-picked {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+    max-height: 64px;
+    overflow-y: auto;
+
+    > .tls-none {
+        color: var(--color-gray-500);
+        font-size: 0.8rem;
+    }
+}
+
+.tls-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    height: 24px;
+    padding: 0 2px 0 3px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    background-color: var(--color-white, #fff);
+    font-size: 0.75rem;
+
+    > .gs-badge {
+        flex: none;
+        padding: 0 4px;
+        font-size: 0.65rem;
+    }
+
+    > .tls-chip-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    > button {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--color-gray-600);
+        line-height: 1;
+
+        &:hover {
+            background-color: var(--color-gray-200);
+            color: var(--color-gray-900);
+        }
+    }
+}
+
+.tls-show {
+    flex: none;
+    min-width: 64px;
+}
+
+/* a project's assignees by its name (the dashboard's badges, smaller to fit the line) */
+.tl-assignees {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+
+    .tlc-label & .assignee-badge {
+        width: 18px;
+        height: 18px;
+        font-size: 8.5px !important;
+        letter-spacing: 0;
+
+        > .bi {
+            font-size: 10px;
+        }
+    }
+}
+
+/* a row's name card (projects): wider, for its many details */
+.hover-card:has(.hc-row) {
+    width: 360px;
+}
+
+.hc-row .hc-title {
+    overflow-wrap: anywhere;
+}
+
+/* a row's identifier (projects), as on the dashboard: the link part, the title after it quieter */
+.tl-ident {
+    font-weight: 600;
+    color: var(--color-cemm-secondary-dark);
+}
+
+.tl-name-rest {
+    color: var(--color-gray-700);
+}
+
+/* a row card's library type pills (the library tables' .lt-chip), wrapping */
+.hc-details > dd.hc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+
+    .lt-chip {
+        font-size: 11px;
+    }
+}
+
+/* status pills (the tables' .status-badge): smaller in a row's details line, to keep its height */
+.tlc-label small .status-badge {
+    padding: 0 6px 0 4px;
+    gap: 3px;
+    font-size: 10px;
+    line-height: 1.35;
+
+    .status-badge-icon {
+        font-size: 9px;
+    }
+}
+
+.hc-row .status-badge {
+    flex: none;
+    font-size: 11px;
+}

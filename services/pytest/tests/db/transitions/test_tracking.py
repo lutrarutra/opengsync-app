@@ -5,10 +5,12 @@ from opengsync_db import SyncSession, models
 from opengsync_db.categories import (
     LibraryStatus as LB, SeqRequestStatus as RQ, PoolStatus as PL, DeliveryStatus as DL, OperationKind, SubmissionType,
 )
-from opengsync_db.transitions import run_operation, UndeclaredTransition, request as request_ops, worker as worker_ops
+from opengsync_db import queries as Q
+from opengsync_db.categories import ExperimentWorkFlow, PoolType
+from opengsync_db.transitions import run_operation, UndeclaredTransition, request as request_ops, worker as worker_ops, lab as lab_ops
 from opengsync_db.transitions import tracking
 
-from ..create_units import create_user, create_project, create_seq_request, create_library, create_sample, create_pool
+from ..create_units import create_user, create_project, create_seq_request, create_library, create_sample, create_pool, create_experiment
 
 
 def _runs(session: SyncSession, operation: str) -> list[models.OperationRun]:
@@ -272,3 +274,91 @@ def test_history_rows_do_not_reach_the_unit_of_work(session: SyncSession):
         session.flush()
         assert not any(isinstance(o, (models.OperationRun, models.StatusChange)) for o in session.new)
     session.commit()
+
+
+# -- measured values (value_change) -------------------------------------------------------------
+
+def _values(session: SyncSession, entity_type: str, entity_id: int) -> list[models.ValueChange]:
+    return list(session.execute(
+        sa.select(models.ValueChange)
+        .where(models.ValueChange.entity_type == entity_type, models.ValueChange.entity_id == entity_id)
+        .order_by(models.ValueChange.id)
+    ).scalars())
+
+
+def _pool(session: SyncSession, status: PL = PL.ACCEPTED) -> models.Pool:
+    user, seq_request, _ = _request(session, 0)
+    pool = create_pool(session, user, seq_request)
+    pool.status = status
+    session.commit()
+    return pool
+
+
+def test_value_change_is_recorded_with_the_status_change_in_one_run(session: SyncSession):
+    pool = _pool(session)
+    with run_operation(session, lab_ops.QUBIT):
+        pool.qubit_concentration = 3.25
+        pool.status = PL.STORED
+    session.commit()
+
+    [value] = _values(session, "pool", pool.id)
+    assert (value.attribute, value.old_value, value.new_value) == ("qubit_concentration", None, "3.25")
+    assert value.run.operation == "qc.qubit"
+    assert value.run_id == _changes(session, "pool", pool.id)[-1].run_id
+
+
+def test_value_change_without_status_change_still_writes_its_run(session: SyncSession):
+    pool = _pool(session, PL.STORED)
+    with run_operation(session, lab_ops.BA_REPORT):
+        pool.avg_fragment_size = 450
+    session.commit()
+    with run_operation(session, lab_ops.BA_REPORT):
+        pool.avg_fragment_size = 470
+    session.commit()
+
+    values = _values(session, "pool", pool.id)
+    assert [(v.old_value, v.new_value) for v in values] == [(None, "450"), ("450", "470")]
+    assert all(v.run.operation == "qc.ba_report" for v in values)
+    assert len({v.run_id for v in values}) == 2
+
+
+def test_new_records_and_unchanged_values_are_not_recorded(session: SyncSession):
+    user, seq_request, _ = _request(session, 0)
+    pool = Q.pool.create(
+        name="created-with-qubit", owner_id=user.id, contact_name="x", contact_email="x", seq_request_id=seq_request.id,
+        pool_type=PoolType.EXTERNAL, clone_number=0,
+    )
+    pool.qubit_concentration = 1.0     # created with it (a clone, an upload): not a measurement
+    session.add(pool)
+    session.commit()
+    pool.qubit_concentration = 1.0
+    session.commit()
+    assert _values(session, "pool", pool.id) == []
+
+
+def test_value_change_outside_an_operation_is_unattributed_without_warning(session: SyncSession, warnings: list[str]):
+    pool = _pool(session, PL.STORED)
+    session.info["transitions.mode"] = "warn"
+    pool.qubit_concentration = 2.0
+    session.commit()
+    [value] = _values(session, "pool", pool.id)
+    assert value.run.operation == "system.unattributed"
+    assert warnings == []
+
+
+def test_lane_values_are_recorded_under_their_column_names(session: SyncSession):
+    user = create_user(session)
+    experiment = create_experiment(session, user, ExperimentWorkFlow.NOVASEQ_6K_S4_XP)
+    lane = session.save(Q.lane.create(number=99, experiment_id=experiment.id), flush=True)
+    session.commit()
+    with run_operation(session, lab_ops.LANE_QC, subject=experiment):
+        lane.original_qubit_concentration = 4.5
+        lane.avg_fragment_size = 500
+        lane.sequencing_qubit_concentration = 1.5
+    session.commit()
+
+    values = _values(session, "lane", lane.id)
+    assert {(v.attribute, v.new_value) for v in values} == {
+        ("original_qubit_concentration", "4.5"), ("avg_fragment_size", "500"), ("sequencing_qubit_concentration", "1.5"),
+    }
+    assert {v.run.operation for v in values} == {"qc.lanes"}

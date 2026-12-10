@@ -1,0 +1,1511 @@
+@import "./colors.css";
+
+/* Planning board on the Design page (templates/components/design/plan_board.html).
+   Left: pools to place. Right: flow cells (plans and Draft experiments).
+   Dashed card = possible pool, nothing linked; solid = follows a request or pool; lock = on an experiment. */
+
+/* the board fills the page and does not scroll; each column scrolls on its own */
+.plan-board-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    min-height: 0;
+    padding: 10px 0;
+}
+
+/* three columns whose headers share one grid row (subgrid), so they are always the same height */
+.plan-layout {
+    display: grid;
+    /* a quarter for each pool column, half for the flow cells */
+    grid-template-columns: minmax(230px, 1fr) minmax(230px, 1fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 10px;
+    flex: 1;
+    min-height: 0;
+
+    > section {
+        grid-row: span 2;
+        display: grid;
+        grid-template-rows: subgrid;
+        row-gap: 6px;
+        min-width: 0;
+        min-height: 0;
+    }
+}
+
+.plan-column-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.plan-column-count {
+    font-weight: 400;
+    font-size: 0.8rem;
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* the two pool lists */
+/* columns are grey trays; flow cells are white panels in their tray; cards are white on a light well */
+.plan-pools {
+    padding: 8px;
+    border-radius: 8px;
+    background-color: var(--color-gray-200);
+    align-self: stretch;
+
+    .plan-pools-head {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    /* the list spans the tray's side padding and keeps an equal gutter on both sides, one of which holds the
+       scroll bar: the cards sit centred, with the same space left and right, scrolling or not */
+    .plan-pools-body {
+        overflow-y: auto;
+        min-height: 0;
+        align-content: start;
+        margin-inline: -8px;
+        scrollbar-gutter: stable both-edges;
+    }
+
+    /* Design pools: the add form, then the drop list filling the rest (drops below the last card land in it) */
+    .plan-pools-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        /* room for the add field's focus ring at the top of the scroll area */
+        padding-top: 3px;
+
+        > .plan-drop {
+            flex: 1 0 auto;
+        }
+    }
+}
+
+/* minimal scroll bars in the board's columns */
+.plan-pools-body,
+.plan-fcs-body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-gray-400) transparent;
+}
+
+.plan-column-hint {
+    font-size: 0.72rem;
+    color: var(--bs-secondary-color);
+    line-height: 1.25;
+}
+
+.plan-subhead {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--bs-secondary-color);
+    padding: 4px 2px 0;
+
+    span {
+        text-transform: none;
+        letter-spacing: 0;
+        font-weight: 400;
+    }
+}
+
+.plan-drop {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 60px;
+
+    > * {
+        flex: none;
+    }
+}
+
+.plan-drop-empty {
+    font-size: 0.8rem;
+    color: var(--bs-secondary-color);
+    text-align: center;
+    padding: 14px 6px;
+    border: 1px dashed var(--bs-border-color);
+    border-radius: 4px;
+
+    span {
+        font-size: 0.72rem;
+    }
+}
+
+/* flow cells: one column, a new-flow-cell drop zone on top, each flow cell a band whose pools wrap */
+.plan-fcs-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    /* room for the panels' shadows inside the scroll area */
+    padding: 1px 4px 8px 1px;
+}
+
+.plan-fcs-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 8px;
+    background-color: var(--color-gray-200);
+}
+
+/* the new flow cell drop area fills the rest of the header (as tall as the other columns' headers) */
+.plan-fc-new {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.plan-fc-new .plan-drop {
+    flex: 1;
+    min-height: 0;
+
+    .plan-drop-empty {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 8px 6px;
+        background-color: var(--bs-body-bg);
+    }
+    /* a card dragged over it shows as a thin line instead of growing the header */
+    .plan-item {
+        display: none;
+    }
+    &:has(.plan-card-ghost) .plan-drop-empty {
+        border-color: var(--color-cemm-blue);
+        color: var(--color-cemm-blue-dark);
+    }
+}
+
+/* a flow cell: white panel, accent on the left (grey = plan, blue = experiment), tinted header strip */
+.plan-fc {
+    --plan-fc-accent: var(--color-gray-500);
+    --plan-fc-tint: var(--bs-body-bg);
+    display: flex;
+    flex-direction: column;
+    border-radius: 8px;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--color-gray-300);
+    border-left: 4px solid var(--plan-fc-accent);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.05);
+    overflow: hidden;
+    min-width: 0;
+    /* full height in the scrolling column: a flex item that clips its content would otherwise shrink */
+    flex: none;
+
+    &.plan-fc-experiment {
+        --plan-fc-accent: var(--color-cemm-blue);
+        --plan-fc-tint: color-mix(in srgb, var(--color-cemm-blue) 9%, white);
+    }
+
+    > .plan-fc-head {
+        padding: 7px 10px;
+        background-color: var(--plan-fc-tint);
+        border-bottom: 1px solid var(--color-gray-300);
+    }
+
+    > .plan-drop {
+        display: grid;
+        /* wide enough for a card's status row (4 squares, "Submitted 🚀", BA and Qubit) on one line */
+        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+        align-items: start;
+        min-height: 70px;
+        padding: 8px;
+        background-color: var(--color-gray-100);
+    }
+
+    > .plan-fc-foot {
+        padding: 6px 10px;
+        border-top: 1px solid var(--color-gray-200);
+    }
+
+    > .plan-fc-foot:not(:has(*)) {
+        display: none;
+    }
+}
+
+/* header of a flow cell, two rows: name ... lane circles; then setup on the left, what is planned on the right */
+.plan-fc-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.8rem;
+}
+
+.plan-fc-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    min-width: 0;
+}
+
+/* one line: name, stats, lane circles at the right; the stats and circles keep their width, the name gives way */
+.plan-fc-row-title {
+    flex-wrap: nowrap;
+
+    .plan-fc-title {
+        flex: 0 1 260px;
+        min-width: 90px;
+    }
+
+    .plan-fc-stats {
+        flex: none;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        margin-left: auto;
+    }
+}
+
+.plan-fc-row-details {
+    justify-content: flex-end;
+}
+
+/* pools, reads and cycles on the title row */
+.plan-fc-stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 14px;
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+
+    .plan-fc-pools {
+        color: var(--bs-body-color);
+    }
+}
+
+/* warnings on the setup row, right */
+.plan-fc-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-left: auto;
+
+    .plan-fc-warn {
+        color: #a14d06;
+        white-space: nowrap;
+    }
+}
+
+.plan-fc-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .plan-fc-name {
+        font-weight: 600;
+        font-size: 0.9rem;
+        color: var(--color-cemm-blue-dark);
+        text-decoration: none;
+    }
+    /* an experiment's name links to its page (the footer has no "Open experiment" button) */
+    a.plan-fc-name:hover,
+    a.plan-fc-name:focus-visible {
+        text-decoration: underline;
+    }
+    .plan-fc-rename {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+
+        /* the save tick shows once the name was changed */
+        .plan-fc-rename-save {
+            display: none;
+            flex: none;
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border: 0;
+            border-radius: 4px;
+            background-color: var(--color-cemm-green-dark);
+            color: white;
+            font-size: 0.8rem;
+            line-height: 1;
+
+            &:hover {
+                background-color: var(--color-cemm-green-darker);
+            }
+        }
+
+        &.dirty .plan-fc-rename-save {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+    }
+    .plan-fc-name-input {
+        width: 100%;
+        border: 1px solid transparent;
+        background: none;
+        border-radius: 3px;
+        padding: 0 3px;
+        font-weight: 600;
+        font-size: 0.9rem;
+
+        &:hover, &:focus {
+            border-color: var(--bs-border-color);
+            background-color: var(--bs-body-bg);
+        }
+    }
+}
+
+.plan-chip-status {
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color);
+    white-space: nowrap;
+}
+
+.plan-fc-setup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+
+    select {
+        width: 280px;
+        max-width: 100%;
+    }
+    .plan-fc-workflow {
+        color: var(--bs-secondary-color);
+    }
+}
+
+/* lane fill circles: at the right end of the flow cell's title line (also when collapsed) */
+.plan-fc-lanes {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+}
+
+/* a lane: a ring filled clockwise with its share of reads; the lane number sits in the middle */
+.plan-lane-circle {
+    --fill: 0%;
+    --fill-color: var(--color-cemm-blue);
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: conic-gradient(var(--fill-color) var(--fill), var(--color-gray-300) 0);
+
+    &.over {
+        --fill-color: var(--color-cemm-red);
+    }
+
+    /* the hole of the ring, with the lane number */
+    &::after, > span {
+        position: absolute;
+        inset: 4px;
+        border-radius: 50%;
+        background-color: var(--bs-body-bg);
+    }
+    &::after {
+        content: "";
+    }
+    > span {
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.6rem;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        color: var(--bs-secondary-color);
+    }
+}
+
+.plan-fc-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+
+    .plan-fc-foot-icons {
+        margin-left: auto;
+        display: flex;
+    }
+
+    .plan-fc-warn {
+        color: #a14d06;
+        white-space: nowrap;
+        font-size: 0.8rem;
+    }
+}
+
+.plan-card-ghost {
+    opacity: 0.4;
+}
+
+/* a LIMS pool a design card can be dropped on to link them */
+.plan-card.plan-link-target {
+    outline: 2px dashed var(--color-cemm-blue);
+    outline-offset: 2px;
+    background-color: color-mix(in srgb, var(--color-cemm-blue) 8%, white);
+    position: relative;
+
+    &::after {
+        content: "Drop to link";
+        position: absolute;
+        top: 4px;
+        right: 6px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--color-cemm-blue-dark);
+    }
+}
+
+.plan-card {
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.8rem;
+    min-width: 0;
+
+    &:hover, &:focus-within {
+        border-color: var(--color-cemm-blue);
+    }
+
+    &.plan-card-manual {
+        border-style: dashed;
+        border-color: var(--color-gray-500);
+    }
+
+    &.plan-card-hold {
+        border-left: 3px solid var(--color-cemm-red);
+    }
+
+    &.plan-item:not(.locked) {
+        cursor: grab;
+    }
+
+    &.locked {
+        background-color: var(--color-gray-100);
+        box-shadow: none;
+    }
+
+    /* title and reads/cycles: a lightly shaded header across the card's full width */
+    .plan-card-head {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: -6px -8px 2px;
+        padding: 6px 8px 4px;
+        border-bottom: 1px solid var(--bs-border-color-translucent);
+        border-radius: 5px 5px 0 0;
+        background-color: var(--color-gray-100);
+    }
+
+    &.locked .plan-card-head {
+        background-color: var(--color-gray-200);
+    }
+
+    /* a LIMS pool's status row, last in the header */
+    .plan-card-head > .plan-pool-status {
+        margin-top: 3px;
+    }
+
+    .plan-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 6px;
+    }
+
+    .plan-card-name {
+        font-weight: 600;
+        font-size: 0.85rem;
+        overflow-wrap: anywhere;
+
+        a {
+            color: var(--color-cemm-blue-dark);
+            text-decoration: none;
+
+            &:hover {
+                text-decoration: underline;
+            }
+
+            /* pool type: internal (prepared here) green, external (from the customer) blue */
+            &.plan-pool-internal {
+                color: var(--color-cemm-green-dark);
+            }
+
+            &.plan-pool-external {
+                color: var(--color-cemm-blue-darker);
+            }
+        }
+    }
+
+    /* centred on the title's first line (the title may wrap to more) */
+    .plan-card-when {
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        height: calc(0.85rem * 1.5);
+        line-height: 1;
+        border: 0;
+        background: none;
+        padding: 0 2px;
+        border-radius: 3px;
+        color: var(--bs-secondary-color);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+
+        &:hover {
+            background-color: var(--bs-tertiary-bg);
+        }
+
+        &.late {
+            color: var(--color-cemm-red-dark);
+            font-weight: 600;
+        }
+    }
+
+    .plan-card-facts {
+        color: var(--bs-secondary-color);
+        overflow-wrap: anywhere;
+    }
+
+    /* reads on the left, cycles on the right edge */
+    .plan-card-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 10px;
+
+        /* also when there are no reads */
+        .plan-cycles {
+            margin-left: auto;
+        }
+        color: var(--bs-secondary-color);
+    }
+
+    .plan-num {
+        color: var(--bs-body-color);
+        font-family: var(--bs-font-monospace);
+        font-variant-numeric: tabular-nums;
+
+        sup {
+            color: var(--bs-secondary-color);
+            font-family: var(--bs-body-font-family);
+            margin-left: 1px;
+        }
+    }
+
+    .plan-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+
+    .plan-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 3px;
+        padding: 0 5px;
+        font-size: 0.75rem;
+        background-color: var(--bs-tertiary-bg);
+        color: var(--bs-body-color);
+        max-width: 100%;
+
+        &:hover {
+            background-color: var(--bs-secondary-bg);
+        }
+    }
+
+    /* the request badge: tinted and outlined so it reads as a link to the request */
+    .plan-chip-record {
+        padding: 1px 6px;
+        border: 1px solid color-mix(in srgb, var(--color-cemm-blue) 35%, white);
+        background-color: color-mix(in srgb, var(--color-cemm-blue) 8%, white);
+
+        &:hover {
+            border-color: var(--color-cemm-blue);
+            background-color: color-mix(in srgb, var(--color-cemm-blue) 15%, white);
+        }
+
+        .plan-chip-name {
+            font-weight: 600;
+            color: var(--color-cemm-blue-dark);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .plan-chip-status {
+            color: var(--bs-secondary-color);
+            white-space: nowrap;
+        }
+        .plan-chip-icon {
+            line-height: 1;
+        }
+    }
+
+    .plan-missing {
+        border: 1px dashed var(--color-orange);
+        background: none;
+        border-radius: 3px;
+        padding: 0 4px;
+        font-size: 0.72rem;
+        color: #a14d06;
+    }
+
+    .plan-card-next {
+        color: var(--color-cemm-blue-dark);
+        font-size: 0.75rem;
+
+        .plan-card-blocker {
+            color: var(--bs-secondary-color);
+        }
+    }
+
+    /* checkbox, text and pen share the first line's baseline (also when the text wraps) */
+    .plan-card-flag {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 6px;
+        font-size: 0.75rem;
+        border-radius: 3px;
+        padding: 1px 5px;
+        overflow-wrap: anywhere;
+
+        .plan-flag-action {
+            border: 0;
+            background: none;
+            padding: 0;
+            color: inherit;
+            text-decoration: underline;
+            white-space: nowrap;
+        }
+
+        &.hold {
+            background-color: color-mix(in srgb, var(--color-cemm-red) 15%, transparent);
+            color: var(--color-cemm-red-dark);
+        }
+
+        &.warn {
+            background-color: color-mix(in srgb, var(--color-orange) 15%, transparent);
+            color: #a14d06;
+        }
+    }
+}
+
+/* lane toggles of a card on a flow cell with separate lanes */
+.plan-lanes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+
+    .plan-lane {
+        border: 1px solid var(--bs-border-color);
+        background: var(--bs-body-bg);
+        border-radius: 3px;
+        padding: 0 4px;
+        font-size: 0.7rem;
+        line-height: 1.4;
+        color: var(--bs-secondary-color);
+        font-variant-numeric: tabular-nums;
+
+        &.on {
+            background-color: var(--color-cemm-blue);
+            border-color: var(--color-cemm-blue);
+            color: white;
+        }
+        &:not(.on):not(:disabled):hover {
+            border-color: var(--color-cemm-blue);
+            color: var(--color-cemm-blue-dark);
+        }
+    }
+    .plan-lanes-none {
+        font-size: 0.72rem;
+        color: #a14d06;
+        margin-left: 4px;
+    }
+}
+
+/* one row of small controls per card; each changes one thing */
+.plan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 2px;
+    padding-top: 3px;
+    border-top: 1px solid var(--bs-border-color-translucent);
+
+    .plan-actions-icons {
+        display: flex;
+        gap: 0;
+        margin-left: auto;
+    }
+
+    /* one quick step on the real record, e.g. "Mark stored" */
+    .plan-quick-action {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 7px;
+        font-size: 0.72rem;
+        line-height: 1.6;
+        border: 1px solid var(--color-cemm-green-dark);
+        border-radius: 999px;
+        background: none;
+        color: var(--color-cemm-green-dark);
+
+        &:hover {
+            background-color: var(--color-cemm-green-dark);
+            color: white;
+        }
+    }
+}
+
+.plan-icon {
+    border: 0;
+    background: none;
+    border-radius: 3px;
+    padding: 1px 3px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    color: var(--bs-secondary-color);
+    opacity: 0.55;
+
+    &.active {
+        color: var(--color-cemm-blue-dark);
+        opacity: 1;
+    }
+
+    &:hover, &:focus-visible {
+        background-color: var(--bs-tertiary-bg);
+        color: var(--color-cemm-blue-dark);
+        opacity: 1;
+    }
+}
+
+.plan-card:hover .plan-icon, .plan-card:focus-within .plan-icon {
+    opacity: 1;
+}
+
+
+.plan-card-editor:empty {
+    display: none;
+}
+
+.plan-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 3px;
+    padding: 6px;
+    border-radius: 4px;
+    background-color: var(--bs-tertiary-bg);
+    cursor: default;
+
+    .plan-editor-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 600;
+        font-size: 0.75rem;
+    }
+
+    .plan-editor-close {
+        border: 0;
+        background: none;
+        padding: 0 2px;
+        color: var(--bs-secondary-color);
+    }
+
+    .plan-editor-buttons {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .plan-editor-note {
+        margin: 0;
+        font-size: 0.72rem;
+        color: var(--bs-secondary-color);
+    }
+
+    /* the request and pool pickers are regular form fields; keep them compact */
+    .form-group {
+        margin: 0;
+    }
+    .search-select:not(.has-value) .search-select-badge {
+        display: none;
+    }
+    .invalid-feedback-container {
+        min-height: 0 !important;
+        padding: 0 !important;
+    }
+}
+
+.plan-editor-error {
+    margin: 3px 0 0;
+    font-size: 0.75rem;
+    color: var(--color-cemm-red-dark);
+}
+
+.plan-field {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+
+    > span {
+        font-size: 0.7rem;
+        color: var(--bs-secondary-color);
+    }
+}
+
+.plan-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+}
+
+.plan-mono {
+    font-family: var(--bs-font-monospace);
+    font-variant-numeric: tabular-nums;
+}
+
+/* name first; cycles and the button appear once you start typing */
+.plan-quick-add {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .plan-quick-add-more {
+        display: flex;
+        gap: 4px;
+
+        .plan-quick-add-reads {
+            flex: 0 0 90px;
+        }
+    }
+
+    &:not(:focus-within):has(input[name=name]:placeholder-shown) .plan-quick-add-more {
+        display: none;
+    }
+}
+
+
+/* a LIMS pool's status (squares as in the dashboard's pools feed) and its BA / Qubit checks */
+.plan-pool-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 6px;
+    --status-pip-size: 10px;
+
+    .plan-status-steps {
+        display: inline-flex;
+        gap: 3px;
+    }
+
+    .plan-status-step {
+        width: var(--status-pip-size);
+        height: var(--status-pip-size);
+        border-radius: 2px;
+
+        &:not(.done) {
+            background-color: var(--color-gray-300);
+        }
+    }
+
+    .plan-status-label {
+        font-size: 0.75rem;
+        color: var(--color-gray-600);
+        white-space: nowrap;
+    }
+
+    .plan-qc {
+        display: inline-flex;
+        gap: 3px;
+        margin-left: auto;
+    }
+
+    .plan-qc-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 0 6px;
+        border-radius: 999px;
+        border: 1px solid var(--color-gray-200);
+        font-size: 0.7rem;
+        line-height: 1.5;
+
+        &.ok {
+            background-color: #f1f7e6;
+            border-color: #d9eab5;
+            color: var(--color-cemm-green-dark);
+        }
+
+        &.todo {
+            background-color: var(--color-gray-100);
+            color: var(--color-gray-600);
+        }
+    }
+}
+
+/* collapse a flow cell to its name, status and fill (state kept in a cookie, see plan_board.html) */
+.plan-fc-toggle {
+    border: 0;
+    background: none;
+    padding: 0 2px;
+    color: var(--bs-secondary-color);
+    line-height: 1;
+
+    i {
+        display: inline-block;
+        transition: transform 0.15s;
+    }
+
+    &:hover {
+        color: var(--color-cemm-blue-dark);
+    }
+}
+
+.plan-fc.collapsed {
+    .plan-fc-toggle i {
+        transform: rotate(-90deg);
+    }
+
+    > .plan-fc-foot,
+    .plan-fc-row-details {
+        display: none;
+    }
+
+
+    > .plan-fc-head {
+        padding-top: 5px;
+        padding-bottom: 5px;
+        border-bottom: 0;
+    }
+
+    /* only the title row shows; the pools area is hidden until a pool is dragged (below) */
+    position: relative;
+
+    > .plan-drop {
+        display: none;
+    }
+}
+
+/* while a pool card is dragged, a collapsed flow cell's title row becomes its drop area */
+.plan-board-container.plan-dragging .plan-fc.collapsed > .plan-drop:not(.plan-drop-locked) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    inset: 3px 3px 3px 6px;
+    z-index: 2;
+    min-height: 0;
+    padding: 0;
+    border: 1px dashed var(--color-cemm-blue);
+    border-radius: 5px;
+    background-color: color-mix(in srgb, var(--color-cemm-blue) 7%, rgba(255, 255, 255, 0.92));
+
+    > * {
+        display: none;
+    }
+
+    &::before {
+        content: "Drop pools here";
+        font-size: 0.78rem;
+        color: var(--color-cemm-blue-dark);
+    }
+
+    &:has(.plan-card-ghost) {
+        border-width: 2px;
+        background-color: color-mix(in srgb, var(--color-cemm-blue) 16%, white);
+    }
+}
+
+/* cycles R1-I1-I2-R2 as one badge in four segments; the index reads are tinted */
+.plan-cycles-badge {
+    display: inline-flex;
+    vertical-align: baseline;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 4px;
+    overflow: hidden;
+    font-family: var(--bs-font-monospace);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--bs-body-color);
+    background-color: var(--bs-body-bg);
+
+    /* each number centred in its segment (line-height 1 so the monospace font's extra descent does not
+       push it up or down) */
+    > span {
+        display: flex;
+        align-items: center;
+        padding: 2px 4px 1px;
+        line-height: 1;
+    }
+
+    > span + span {
+        border-left: 1px solid var(--color-gray-300);
+    }
+
+    > .index {
+        background-color: var(--color-gray-200);
+        color: var(--bs-secondary-color);
+    }
+
+    /* shorter than the flow cell runs (as on the old flow cell designs): orange numbers, background unchanged */
+    > .short {
+        color: #d9730d;
+    }
+
+    /* longer than the flow cell runs: the pool needs more cycles than it gets */
+    > .long {
+        color: var(--color-cemm-red-dark);
+    }
+}
+
+/* the confirmation before linking a card to a LIMS pool (shown in a SweetAlert dialog) */
+.plan-link-dialog .plan-link-preview {
+    text-align: left;
+    font-size: 0.9rem;
+
+    ul {
+        padding-left: 1.2rem;
+        margin-bottom: 0.6rem;
+    }
+
+    .plan-link-warning, .plan-link-refusal {
+        margin: 4px 0;
+        padding: 3px 8px;
+        border-radius: 4px;
+    }
+
+    .plan-link-warning {
+        background-color: color-mix(in srgb, var(--bs-warning) 18%, white);
+        color: #7a5200;
+    }
+
+    .plan-link-refusal {
+        background-color: color-mix(in srgb, var(--bs-danger) 12%, white);
+        color: var(--bs-danger-text-emphasis);
+    }
+}
+
+/* Create Experiment form: preview of the picked flow cell design */
+.experiment-plan-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-gray-300);
+    border-radius: 6px;
+    background-color: var(--color-gray-100);
+    font-size: 0.85rem;
+
+    .experiment-plan-warning {
+        padding: 2px 8px;
+        border-radius: 4px;
+        background-color: color-mix(in srgb, var(--bs-warning) 18%, white);
+        color: #7a5200;
+    }
+
+    .experiment-plan-table {
+        margin: 0;
+        background: none;
+        font-size: 0.8rem;
+
+        th, td {
+            background: none;
+        }
+    }
+
+    .experiment-plan-lane {
+        display: inline-block;
+        margin-right: 3px;
+        padding: 0 4px;
+        border-radius: 3px;
+        background-color: color-mix(in srgb, var(--color-cemm-blue) 18%, white);
+        font-family: var(--bs-font-monospace);
+        font-size: 0.72rem;
+
+        &.later {
+            background-color: var(--color-gray-200);
+            color: var(--bs-secondary-color);
+        }
+    }
+
+    .experiment-plan-lanes {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+        gap: 6px;
+    }
+
+    .experiment-plan-lane-box {
+        padding: 4px 6px;
+        border: 1px solid var(--color-gray-300);
+        border-radius: 4px;
+        background-color: var(--bs-body-bg);
+        font-size: 0.78rem;
+
+        &.over {
+            border-color: var(--color-cemm-red);
+        }
+    }
+
+    .experiment-plan-lane-title {
+        display: flex;
+        justify-content: space-between;
+        font-weight: 600;
+
+        span {
+            font-weight: 400;
+            color: var(--bs-secondary-color);
+            font-variant-numeric: tabular-nums;
+        }
+    }
+}
+
+
+/* notes (bullets) and to-dos (checkboxes) on a card or a flow cell. The marks are one line of text tall, so they
+   sit centred on the first line however the text wraps */
+.plan-entries {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.8rem;
+    line-height: 1.35;
+
+    .plan-entry {
+        display: grid;
+        grid-template-columns: 1.1em minmax(0, 1fr) auto;
+        column-gap: 5px;
+        align-items: start;
+    }
+
+    .plan-entry-mark {
+        height: 1lh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        .bi {
+            display: block;
+            line-height: 1;
+        }
+        .bi::before {
+            vertical-align: top;
+        }
+    }
+
+    .plan-entry-bullet {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background-color: var(--bs-secondary-color);
+    }
+
+    .plan-entry-text {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .plan-entry.todo .plan-entry-text {
+        font-weight: 500;
+    }
+
+    .plan-check {
+        display: flex;
+        border: 0;
+        background: none;
+        padding: 0;
+        color: var(--bs-secondary-color);
+
+        &:hover {
+            color: var(--color-cemm-green-dark);
+        }
+    }
+
+    .plan-entry.done {
+        color: var(--bs-secondary-color);
+
+        .plan-entry-text {
+            font-weight: 400;
+            text-decoration: line-through;
+        }
+        .plan-check {
+            color: var(--color-cemm-green-dark);
+        }
+    }
+
+    /* the pen shows only while the row is hovered or focused (always on touch screens) */
+    .plan-entry-edit {
+        display: flex;
+        border: 0;
+        background: none;
+        padding: 0 2px;
+        font-size: 0.75rem;
+        color: var(--bs-secondary-color);
+        opacity: 0;
+
+        &:hover {
+            color: var(--color-cemm-blue);
+        }
+    }
+
+    .plan-entry:hover .plan-entry-edit,
+    .plan-entry:focus-within .plan-entry-edit {
+        opacity: 1;
+    }
+
+    @media (hover: none) {
+        .plan-entry-edit {
+            opacity: 1;
+        }
+    }
+}
+
+.plan-entry-checkable {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+    cursor: pointer;
+
+    .form-check-input {
+        margin: 0;
+    }
+}
+
+/* a flow cell's notes and to-dos, between the header and its pools; hidden when there is nothing to show */
+.plan-fc-entries {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--color-gray-200);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    &:not(:has(.plan-entries, .plan-fc-editor > *)) {
+        display: none;
+    }
+}
+
+.plan-fc.collapsed .plan-fc-entries {
+    display: none;
+}
+
+/* collapse / expand all flow cells, in the Flow cells column header */
+.plan-fc-collapse-all {
+    border: 0;
+    background: none;
+    padding: 0 3px;
+    margin-left: 4px;
+    border-radius: 3px;
+    color: var(--bs-secondary-color);
+    line-height: 1;
+
+    &:hover {
+        background-color: var(--bs-tertiary-bg);
+        color: var(--color-cemm-blue-dark);
+    }
+}
+
+/* the two "put the pools on lanes" icons in a flow cell's footer: lane outlines, filled in order or evenly */
+.plan-lanes-svg {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+
+    rect {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1;
+    }
+    rect.fill {
+        fill: currentColor;
+        stroke: none;
+    }
+}
+
+
+/* Lane pools action (components/design/lane_pools.html): pools against lanes, barcode check per lane */
+.lane-pools {
+    --lane-ok: color-mix(in srgb, var(--bs-success) 10%, white);
+    --lane-warning: color-mix(in srgb, var(--bs-warning) 16%, white);
+    --lane-error: color-mix(in srgb, var(--bs-danger) 14%, white);
+
+    .lane-pools-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px 12px;
+        margin-bottom: 8px;
+    }
+
+    .lane-pools-flowcell {
+        color: var(--color-gray-600);
+        font-size: 0.875rem;
+    }
+
+    .lane-pools-auto {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.875rem;
+        color: var(--color-gray-600);
+    }
+
+    .lane-pools-note {
+        margin: 0 0 8px;
+        font-size: 0.875rem;
+        color: var(--color-gray-700);
+    }
+
+    .lane-pools-table {
+        font-size: 0.875rem;
+        margin-bottom: 12px;
+
+        th, td {
+            vertical-align: middle;
+        }
+
+        .num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .lane-col {
+            text-align: center;
+            width: 4.2em;
+            white-space: nowrap;
+
+            small {
+                display: block;
+                font-size: 0.7rem;
+                color: var(--color-gray-600);
+            }
+        }
+
+        tbody .lane-col .form-check-input {
+            margin: 0;
+            cursor: pointer;
+        }
+
+        tfoot th {
+            font-weight: 500;
+            color: var(--color-gray-600);
+        }
+
+        .lane-ok { background-color: var(--lane-ok); }
+        .lane-warning { background-color: var(--lane-warning); }
+        .lane-error { background-color: var(--lane-error); }
+
+        td.lane-over {
+            color: var(--bs-danger);
+            font-weight: 600;
+        }
+
+        tr.lane-pools-nolane > td:first-child {
+            box-shadow: inset 3px 0 0 var(--bs-warning);
+        }
+    }
+
+    .lane-pools-pool a {
+        font-weight: 500;
+    }
+
+    .lane-pools-tag {
+        font-size: 0.7rem;
+        padding: 0 5px;
+        border-radius: 999px;
+        border: 1px dashed var(--color-gray-400);
+        color: var(--color-gray-600);
+    }
+
+    .lane-pools-missing,
+    .lane-pools-warn {
+        font-size: 0.75rem;
+        color: #a15c00;
+        white-space: nowrap;
+    }
+
+    .lane-pools-err {
+        font-size: 0.875rem;
+        color: var(--bs-danger);
+    }
+
+    /* the lane circles of the board, a bit bigger, as the lane column headers */
+    .plan-lane-circle {
+        width: 28px;
+        height: 28px;
+
+        &::after, > span {
+            inset: 5px;
+        }
+
+        > span {
+            font-size: 0.7rem;
+        }
+    }
+
+    .lane-pools-tabs .nav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .lane-pools-tab-content {
+        padding-top: 8px;
+    }
+
+    .lane-pools-unchecked {
+        margin: 0 0 6px;
+        font-size: 0.8125rem;
+        color: #a15c00;
+    }
+
+    .modal-footer .lane-pools-summary {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 16px;
+        align-items: center;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+
+    .lane-pools-changed {
+        font-size: 0.875rem;
+        color: var(--color-cemm-blue);
+    }
+}

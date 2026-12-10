@@ -1,0 +1,381 @@
+{# Planning board pieces (server/core/plan_board.py): cards and flow cells. Every pool is a card: a design pool,
+   or a LIMS pool (whose pool design is saved with the first change; card.ref names it either way).
+   Every control changes one thing: icons open a small editor in the card's editor slot, or act at once
+   (tick off the to-do, resume, toggle a lane). Cards move by drag and drop. #}
+{% from 'components/button.jinja2' import confirm_action_button, modal_button %}
+
+{# a LIMS pool's status, one square per step (Submitted to Sequenced, coloured as in the dashboard's pools feed;
+   all grey while Draft), and its BA and Qubit checks #}
+{% macro pool_status(pool) %}
+<div class="plan-pool-status">
+    <span class="plan-status-steps">
+        {% set off_route = pool.status in (C.PoolStatus.REJECTED, C.PoolStatus.REPOOLED) %}
+        {% for status_id in range(1, C.PoolStatus.SEQUENCED.id + 1) %}
+        {% set step = C.PoolStatus.get(status_id) %}
+        <span class="plan-status-step {% if not off_route and pool.status.id >= status_id %}done bg-tab-10-{{ status_id }}{% endif %}" title="{{ step.label }}: {{ step.description }}"></span>
+        {% endfor %}
+    </span>
+    <span class="plan-status-label">{{ pool.status.label }} {{ pool.status.icon | safe }}</span>
+    <span class="plan-qc">
+        {% for done, label, hint in [(pool.avg_fragment_size, "BA", "Bioanalyzer: average fragment size"), (pool.qubit_concentration, "Qubit", "Qubit concentration")] %}
+        <span class="plan-qc-chip {% if done %}ok{% else %}todo{% endif %}" title="{{ hint }}: {% if done %}measured{% else %}not measured yet{% endif %}">
+            <i class="bi {% if done %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i>{{ label }}</span>
+        {% endfor %}
+    </span>
+</div>
+{% endmacro %}
+
+{# R1-I1-I2-R2 cycles as one segmented badge: read segments plain, index segments tinted #}
+{# target: the flow cell's cycles; a segment below it is marked short (the read does not use the flow cell's length) #}
+{% macro cycles_badge(text, title="Cycles R1-I1-I2-R2", class="", target=none) %}
+<span class="plan-cycles-badge {{ class }}" title="{{ title }}: {{ text }}{% if target %} (flow cell: {{ target | join('-') }}){% endif %}">
+    {% for value in text.split('-') %}
+    {% set read = ['R1', 'I1', 'I2', 'R2'][loop.index0] %}
+    {# against the flow cell: shorter than it runs (orange), or longer than it runs (red: the pool needs more) #}
+    {% set short = target and value | int < target[loop.index0] %}
+    {% set long = target and value | int > target[loop.index0] %}
+    <span class="{{ 'index' if loop.index in (2, 3) else 'read' }} {% if short %}short{% elif long %}long{% endif %}" aria-label="{{ read }}"
+        {% if short %}title="{{ read }}: {{ value }}, shorter than the flow cell's {{ target[loop.index0] }} cycles"
+        {% elif long %}title="{{ read }}: {{ value }}, longer than the flow cell's {{ target[loop.index0] }} cycles"{% endif %}>{{ value }}</span>
+    {% endfor %}
+</span>
+{% endmacro %}
+
+{# a lane's fill as a circle filling clockwise (conic gradient); label: the lane number, if one per lane #}
+{% macro lane_circle(share, title, label=none) %}
+{% set pct = [(share * 100) | round | int, 100] | min %}
+<span class="plan-lane-circle {% if share > 1 %}over{% endif %}" style="--fill: {{ pct }}%" title="{{ title }} ({{ (share * 100) | round | int }}%)">{% if label is not none %}<span>{{ label }}</span>{% endif %}</span>
+{% endmacro %}
+
+{# the request a card follows: status icon (named on hover), identifier, submission type unless Pooled Libraries #}
+{% macro request_chip(request, title) %}
+<a href="{{ url_for('seq_request_page', seq_request_id=request.id) }}" class="plan-chip plan-chip-record text-decoration-none" title="{{ title }}">
+    <span class="plan-chip-icon" title="{{ request.status.label }}" aria-label="{{ request.status.label }}">{{ request.status.icon | safe }}</span>
+    <span class="plan-chip-name">{{ request.identifier }}</span>
+    {# Pooled Libraries is what a LIMS pool's request nearly always is: only other submission types are shown #}
+    {% if request.submission_type and request.submission_type != C.SubmissionType.POOLED_LIBRARIES %}<span class="plan-chip-status">{{ request.submission_type.label }}</span>{% endif %}
+</a>
+{% endmacro %}
+
+{# notes (bullets) and to-dos (checkboxes), oldest first, on a card or a flow cell; the pen (shown on hover) edits
+   one, switches it between note and to-do, or removes it. toggle_target is what a tick redraws #}
+{% macro entry_list(entries, editor_id, toggle_target) %}
+{% if entries %}
+<ul class="plan-entries">
+    {% for entry in entries %}
+    {% set todo = entry.task_status is not none %}
+    {% set done = todo and entry.task_status == C.TaskStatus.COMPLETED %}
+    <li class="plan-entry {% if todo %}todo{% else %}note{% endif %} {% if done %}done{% endif %}">
+        <span class="plan-entry-mark">
+            {% if todo %}
+            <button type="button" class="plan-check" role="checkbox" aria-checked="{{ 'true' if done else 'false' }}"
+                title="{% if done %}Untick{% else %}Tick off{% endif %}" aria-label="To-do done"
+                hx-post="{{ url_for('toggle_plan_entry', entry_id=entry.id) }}"
+                hx-target="{{ toggle_target }}" hx-swap="outerHTML"><i class="bi {% if done %}bi-check-square-fill{% else %}bi-square{% endif %}"></i></button>
+            {% else %}
+            <span class="plan-entry-bullet" aria-hidden="true"></span>
+            {% endif %}
+        </span>
+        <span class="plan-entry-text" title="Added by {{ entry.author.name }} on {{ entry.date() }}">{{ entry.text }}</span>
+        <span class="plan-entry-mark">
+            <button type="button" class="plan-entry-edit" title="Edit, make it a {% if todo %}note{% else %}to-do{% endif %}, or remove" aria-label="Edit"
+                hx-get="{{ url_for('render_plan_card_editor', kind='entry-edit', entry_id=entry.id) }}"
+                hx-target="#{{ editor_id }}" hx-swap="innerHTML"
+                hx-on::before-request="plan_board_close_editors('{{ editor_id }}')"><i class="bi bi-pencil"></i></button>
+        </span>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{% macro editor_button(card, kind, icon, label, active=false) %}
+<button type="button" class="plan-icon {% if active %}active{% endif %}" title="{{ label }}" aria-label="{{ label }}"
+    hx-get="{{ url_for('render_plan_card_editor', kind=kind, **card.ref) }}"
+    hx-target="#plan-card-{{ card.key }}-editor" hx-swap="innerHTML"
+    hx-on::before-request="plan_board_close_editors(this.getAttribute('hx-target').slice(1))"><i class="bi {{ icon }}"></i></button>
+{% endmacro %}
+
+{% macro reads(value, from_pool=false, title="Requested reads") %}
+{% if value and value == value %}<span class="plan-num" title="{{ title }}">{{ value | m_reads }} M{% if from_pool %}<sup>pool</sup>{% endif %}</span>{% endif %}
+{% endmacro %}
+
+{# lanes a card is planned on, when its flow cell does not share lanes; the flow cell comes from the card itself
+   so the card renders the same alone (after a small edit) as on the board #}
+{% macro lane_toggles(d, locked) %}
+{% set fcd = d.flow_cell_design %}
+{% if fcd and not fcd.shared_lanes %}
+{% set fct = fcd.experiment.workflow.flow_cell_type if fcd.experiment else fcd.stored_flow_cell_type %}
+<div class="plan-lanes" aria-label="Planned lanes">
+    {% if fct %}
+    {% for n in range(1, fct.num_lanes + 1) %}
+    {% set on = d.lanes and n in d.lanes %}
+    <button type="button" class="plan-lane {% if on %}on{% endif %}" aria-pressed="{{ 'true' if on else 'false' }}"
+        title="Lane {{ n }}{% if on %}: planned, click to take off{% else %}: click to plan on it{% endif %}"
+        {% if locked %}disabled{% else %}hx-post="{{ url_for('toggle_plan_card_lane', pool_design_id=d.id, lane=n) }}"
+        hx-target="#plan-board" hx-swap="outerHTML"{% endif %}>L{{ n }}</button>
+    {% endfor %}
+    {% else %}
+    <span class="plan-lanes-none">Choose the flow cell type to pick lanes</span>
+    {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# a card; a LIMS pool's card that is not saved yet is dragged as its pool ("pool:ID") #}
+{% macro plan_card(card, cycle_target=none) %}
+{% set d = card.design %}
+{% set pool = d.pool %}
+{% set locked = card.locked %}
+{% set key = card.key %}
+<article id="plan-card-{{ key }}" class="plan-card plan-item {% if card.manual %}plan-card-manual{% endif %} {% if d.hold_reason %}plan-card-hold{% endif %} {% if locked %}locked{% endif %}"
+    data-item="{{ 'design' if card.saved else 'pool' }}" data-item-id="{{ d.id if card.saved else d.pool_id }}" data-kind="{{ 'lims' if d.pool_id else 'design' }}"{% if d.pool_id %} data-pool-id="{{ d.pool_id }}"{% endif %}>
+    {# a pool on an experiment cannot be dragged: its darker header says so, the reason shows on hover #}
+    <header class="plan-card-head"{% if locked %} title="{{ locked }}"{% endif %}>
+    <div class="plan-card-top">
+        <span class="plan-card-name">{% if pool %}<a href="{{ url_for('pool_page', pool_id=pool.id) }}" class="plan-pool-{{ pool.type.label | lower }}" title="Open {{ pool.type.label | lower }} pool {{ pool.name }}">{{ pool.name }}</a>{% else %}{{ d.name }}{% endif %}</span>
+        {% set days = card.days_to_expected %}
+        {% if days is not none and locked %}
+        <span class="plan-card-when {% if days < 0 and not (pool and pool.status == C.PoolStatus.STORED) %}late{% endif %}" title="Expected arrival {{ d.expected_date }}">
+            {% if days == 0 %}today{% elif days > 0 %}in {{ days }}d{% else %}{{ -days }}d ago{% endif %}
+        </span>
+        {% elif days is not none %}
+        <button type="button" class="plan-card-when {% if days < 0 and not (pool and pool.status == C.PoolStatus.STORED) %}late{% endif %}"
+            title="Expected arrival {{ d.expected_date }}: click to change"
+            hx-get="{{ url_for('render_plan_card_editor', kind='date', **card.ref) }}"
+            hx-target="#plan-card-{{ key }}-editor" hx-swap="innerHTML"
+            hx-on::before-request="plan_board_close_editors(this.getAttribute('hx-target').slice(1))">
+            {% if days == 0 %}today{% elif days > 0 %}in {{ days }}d{% else %}{{ -days }}d ago{% endif %}
+        </button>
+        {% endif %}
+    </div>
+
+    {# same order on every card: title, reads and cycles (the header), what it is, links, status #}
+    <div class="plan-card-meta">
+        {% if card.num_m_reads %}
+        {{ reads(card.num_m_reads, card.reads_from_pool, "Requested reads of pool " ~ pool.name if card.reads_from_pool else "Reads planned on this card") }}
+        {% elif locked %}
+        <span class="plan-missing" title="Reads are not known">reads?</span>
+        {% else %}
+        <button type="button" class="plan-missing" title="Reads are not known: click to set the reads planned on this card"
+            hx-get="{{ url_for('render_plan_card_editor', kind='details', **card.ref) }}"
+            hx-target="#plan-card-{{ key }}-editor" hx-swap="innerHTML"
+            hx-on::before-request="plan_board_close_editors(this.getAttribute('hx-target').slice(1))">reads?</button>
+        {% endif %}
+        {% if card.cycles %}
+        {{ cycles_badge(card.cycles, class="plan-cycles", target=cycle_target) }}
+        {% elif locked %}
+        <span class="plan-missing plan-cycles" title="Cycles are not set">cycles?</span>
+        {% else %}
+        <button type="button" class="plan-missing plan-cycles" title="Cycles are not set: click to set them"
+            hx-get="{{ url_for('render_plan_card_editor', kind='details', **card.ref) }}"
+            hx-target="#plan-card-{{ key }}-editor" hx-swap="innerHTML"
+            hx-on::before-request="plan_board_close_editors(this.getAttribute('hx-target').slice(1))">cycles?</button>
+        {% endif %}
+    </div>
+    {# a LIMS pool's status and checks belong to the header too #}
+    {% if pool %}{{ pool_status(pool) }}{% endif %}
+    </header>
+
+    {% set facts = [] %}
+    {% if d.num_samples %}{% set _ = facts.append(d.num_samples ~ " × " ~ (d.library_type.abbreviation if d.library_type else "samples")) %}
+    {% elif d.library_type %}{% set _ = facts.append(d.library_type.abbreviation) %}{% endif %}
+    {% if facts %}
+    <div class="plan-card-facts">{{ facts | join(" · ") }}</div>
+    {% endif %}
+
+    {% if card.next_in_platform %}
+    <div class="plan-card-next" title="Next step of the request, from its Status tab">
+        Next in platform: {{ card.next_in_platform }}{% if card.blocker %}<span class="plan-card-blocker"> · {{ card.blocker }}</span>{% endif %}
+    </div>
+    {% endif %}
+
+    {{ entry_list(d.entries, "plan-card-" ~ key ~ "-editor", "#plan-card-" ~ key) }}
+    {% if d.hold_reason %}
+    <div class="plan-card-flag hold">
+        <span><i class="bi bi-pause-circle"></i> On hold: {{ d.hold_reason }}</span>
+        {% if not locked %}<button type="button" class="plan-flag-action" title="Take off hold"
+            hx-post="{{ url_for('set_plan_card_hold', **card.ref) }}" hx-vals='{"hold_reason": ""}'
+            hx-target="#plan-card-{{ key }}" hx-swap="outerHTML">Resume</button>{% endif %}
+    </div>
+    {% endif %}
+    {% for warning in card.warnings %}<div class="plan-card-flag warn"><span><i class="bi bi-exclamation-triangle"></i> {{ warning }}</span></div>{% endfor %}
+
+    {% set exp = pool.experiment if pool else none %}
+    {% if exp and pool.lane_links %}
+    <div class="plan-lanes" aria-label="Lanes on the experiment">
+        {% for link in pool.lane_links | sort(attribute='lane_num') %}<span class="plan-lane on" title="On lane {{ link.lane_num }} of {{ exp.name }}">L{{ link.lane_num }}</span>{% endfor %}
+    </div>
+    {% elif not exp %}
+    {{ lane_toggles(d, locked) }}
+    {% endif %}
+
+    {# the board sets no target for its children (hx-disinherit): actions that redraw the board say so here #}
+    <div class="plan-actions" hx-target="#plan-board" hx-swap="outerHTML">
+        {# the request it follows; no experiment chip: a pool on an experiment is only shown in that experiment's flow cell #}
+        {% if card.request %}{{ request_chip(card.request, card.request.name) }}{% endif %}
+        {% if pool and pool.status == C.PoolStatus.ACCEPTED and not locked %}
+        {{ confirm_action_button(text='<i class="bi bi-box-seam" aria-label="Mark stored"></i>' | safe, title="Mark " ~ pool.name ~ " as stored?",
+            body="The pool is marked as received and Stored, as Store Samples on its request does. The request moves on once all its pools are stored.",
+            url=url_for('store_plan_card_pool', pool_id=pool.id), method="hx-post", class="plan-quick-action",
+            tooltip="Pool has arrived: mark it Stored") }}
+        {% endif %}
+        {# locked (on an experiment): only notes and to-dos #}
+        <span class="plan-actions-icons">
+            {% if not locked %}{{ editor_button(card, 'date', 'bi-calendar-event', 'Expected arrival', d.expected_date is not none) }}{% endif %}
+            {{ editor_button(card, 'note', 'bi-pencil', 'Add a note or to-do', card.num_notes > 0 or card.num_open_todos > 0) }}
+            {% if not locked %}
+            {% if not d.hold_reason %}{{ editor_button(card, 'hold', 'bi-pause-circle', 'Put on hold') }}{% endif %}
+            {{ editor_button(card, 'link', 'bi-link-45deg', 'Link to a LIMS pool', not card.manual) }}
+            {{ editor_button(card, 'details', 'bi-gear', 'Edit size, reads and cycles' if pool else 'Edit name, size, reads and cycles') }}
+            {% endif %}
+        </span>
+    </div>
+    <div class="plan-card-editor" id="plan-card-{{ key }}-editor"></div>
+</article>
+{% endmacro %}
+
+{# a flow cell's "add a note or to-do" icon; it opens the editor above the flow cell's pools #}
+{% macro fc_entry_buttons(plan) %}
+{% set fc_editor = "plan-fc-" ~ plan.id ~ "-editor" %}
+{% set active = plan.entries | rejectattr('task_status', 'equalto', C.TaskStatus.COMPLETED) | list | length > 0 %}
+<button type="button" class="plan-icon {% if active %}active{% endif %}" title="Add a note or to-do" aria-label="Add a note or to-do to this flow cell"
+    hx-get="{{ url_for('render_plan_card_editor', kind='note', flow_cell_design_id=plan.id) }}"
+    hx-target="#{{ fc_editor }}" hx-swap="innerHTML"
+    hx-on::before-request="plan_board_open_fc_editor(this.closest('.plan-fc'), this.getAttribute('hx-target').slice(1))"><i class="bi bi-pencil"></i></button>
+{% endmacro %}
+
+{% macro flow_cell(container, workflow_groups) %}
+{% set plan = container.plan %}
+{% set exp = container.experiment %}
+{% set fct = container.flow_cell_type %}
+{% set editable_plan = plan and not exp %}
+<section class="plan-fc {% if exp %}plan-fc-experiment{% endif %}" aria-label="{{ container.name }}"
+    data-flow-cell="{{ 'plan:' ~ plan.id if plan else 'experiment:' ~ exp.id }}">
+    {# two rows: name, what is planned (pools, reads, cycles) and lane circles; then setup (left) and warnings (right).
+       Collapsed: the first row only #}
+    <header class="plan-fc-head">
+        <div class="plan-fc-row plan-fc-row-title">
+            <div class="plan-fc-title">
+                <button type="button" class="plan-fc-toggle" aria-expanded="true" title="Collapse or expand this flow cell"
+                    onclick="plan_board_toggle_flow_cell(this.closest('.plan-fc'))"><i class="bi bi-chevron-down"></i></button>
+                {% if exp %}
+                <a href="{{ url_for('experiment_page', experiment_id=exp.id) }}" class="plan-fc-name" title="Open experiment">{{ exp.name }}</a>
+                <span class="plan-chip-status" title="Experiment status">{{ exp.status.label }}</span>
+                {% else %}
+                {# saved with the green tick or Enter; Escape undoes. autocomplete/data-*-ignore keep browsers and password
+                   managers (1Password, LastPass, Bitwarden, Dashlane) from offering to fill it #}
+                <form hx-post="{{ url_for('rename_plan', flow_cell_design_id=plan.id) }}" hx-trigger="submit" hx-target="#plan-board" hx-swap="outerHTML"
+                    class="plan-fc-rename" autocomplete="off" data-form-type="other">
+                    <input type="text" name="name" value="{{ plan.name }}" maxlength="128" required class="plan-fc-name-input" aria-label="Name of the flow cell plan"
+                        autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+                        title="Flow cell plan, not an experiment yet (grey edge; experiments have a blue one). Click to rename"
+                        oninput="this.form.classList.toggle('dirty', this.value !== this.defaultValue)"
+                        onkeydown="if (event.key === 'Escape') { this.value = this.defaultValue; this.form.classList.remove('dirty'); this.blur(); }">
+                    <button type="submit" class="plan-fc-rename-save" title="Save the name" aria-label="Save the name"><i class="bi bi-check-lg"></i></button>
+                </form>
+                {% endif %}
+            </div>
+            <div class="plan-fc-stats">
+                {# what the flow cell runs: the experiment's cycles once set, else the most any pool needs #}
+                {% if container.experiment_cycles %}{{ cycles_badge(container.experiment_cycles, "Cycles set on the experiment, R1-I1-I2-R2") }}
+                {% elif container.cycles %}<span>needs {{ cycles_badge(container.cycles, "Most cycles any pool needs, R1-I1-I2-R2") }}</span>{% endif %}
+                {# reads last, next to the lane circles they fill #}
+                <span class="plan-fc-pools">{{ container.num_pools }} pool{% if container.num_pools != 1 %}s{% endif %} · {{ container.num_m_reads | m_reads }}{% if fct %} / {{ fct.max_m_reads | m_reads }}{% endif %} M</span>
+            </div>
+            {# how full the lanes are: one circle for shared lanes (every pool on every lane), else one per lane;
+               a circle fills clockwise with the share of the lane's reads, red when over #}
+            {% if container.fill is not none %}
+            <div class="plan-fc-lanes" aria-label="Lane fill">
+                {% if container.shared_lanes %}
+                {{ lane_circle(container.fill, "All " ~ container.num_lanes ~ " lanes (shared): " ~ (container.num_m_reads | m_reads) ~ " / " ~ (fct.max_m_reads | m_reads) ~ " M") }}
+                {% else %}
+                {% for n, m, share in container.lane_fill %}
+                {{ lane_circle(share or 0, "Lane " ~ n ~ ": " ~ (m | m_reads) ~ " / " ~ (fct.max_m_reads_per_lane | m_reads) ~ " M", n) }}
+                {% endfor %}
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        {% if container.num_without_cycles %}
+        <div class="plan-fc-row plan-fc-row-details">
+            <div class="plan-fc-flags">
+                <span class="plan-fc-warn"><i class="bi bi-exclamation-triangle"></i> {{ container.num_without_cycles }} without cycles</span>
+            </div>
+        </div>
+        {% endif %}
+    </header>
+
+    {% if plan %}
+    {# notes and to-dos on the flow cell; the footer's pen adds one, into the editor below them #}
+    {% set fc_editor = "plan-fc-" ~ plan.id ~ "-editor" %}
+    <div class="plan-fc-entries">
+        {{ entry_list(plan.entries, fc_editor, "#plan-board") }}
+        <div class="plan-card-editor plan-fc-editor" id="{{ fc_editor }}"></div>
+    </div>
+    {% endif %}
+
+    {# an experiment takes no drops and gives none: it is changed on the experiment page #}
+    <div class="plan-drop {% if exp %}plan-drop-locked{% endif %}" data-target="{{ 'locked' if exp else 'plan' }}" data-target-id="{{ plan.id if plan else exp.id }}">
+        {% set target = container.cycle_target %}
+        {% for card in container.experiment_cards %}{{ plan_card(card, target) }}{% endfor %}
+        {% for card in container.cards %}{{ plan_card(card, target) }}{% endfor %}
+        {% if not container.num_pools %}<div class="plan-drop-empty">{% if exp %}No pools yet: add them on the experiment page{% else %}Drop pools here{% endif %}</div>{% endif %}
+    </div>
+
+    <footer class="plan-fc-foot" hx-target="#plan-board" hx-swap="outerHTML">
+        {# separate lanes: the Lane pools action (plan_lanes) puts the pools on lanes and checks barcode clashes per lane #}
+        {% set can_spread = fct and not container.shared_lanes and container.num_pools and editable_plan %}
+        {% if can_spread %}
+        {% set spread_args = {'flow_cell_design_id': plan.id} if plan else {'experiment_id': exp.id} %}
+        {% set spread_button %}
+            {{ modal_button('<svg class="plan-lanes-svg" viewBox="0 0 16 16" aria-label="Lane pools" role="img"><rect x="1.5" y="2" width="2.5" height="12" rx=".6"/><rect x="5.17" y="2" width="2.5" height="12" rx=".6"/><rect x="8.83" y="2" width="2.5" height="12" rx=".6"/><rect x="12.5" y="2" width="2.5" height="12" rx=".6"/><rect class="fill" x="1.5" y="7" width="2.5" height="7" rx=".6"/><rect class="fill" x="5.17" y="4" width="2.5" height="10" rx=".6"/><rect class="fill" x="8.83" y="9" width="2.5" height="5" rx=".6"/><rect class="fill" x="12.5" y="6" width="2.5" height="8" rx=".6"/></svg>' | safe,
+                url_for('lane_pools', **spread_args), class="plan-icon", size="fullscreen",
+                tooltip="Lane pools: put the pools on lanes (by hand or auto-assigned), checking barcode clashes per lane") }}
+        {% endset %}
+        {% endif %}
+        <div class="plan-fc-setup">
+            {% if editable_plan %}
+            {# the workflow sets the flow cell type and how pools go on lanes, as on the experiment #}
+            {% set wf = container.workflow %}
+            <select class="form-select form-select-sm" name="workflow" aria-label="Workflow"
+                title="Workflow: sets the flow cell type and the lanes (Standard: shared lanes, every pool on every lane; XP: separate lanes, each pool on the lanes you pick)"
+                hx-post="{{ url_for('set_plan_workflow', flow_cell_design_id=plan.id) }}" hx-trigger="change"
+                hx-target="#plan-board" hx-swap="outerHTML">
+                <option value="" {% if not wf %}selected{% endif %}>{% if fct and not wf %}{{ fct.label }}: choose a workflow…{% else %}Workflow…{% endif %}</option>
+                {% for group, workflows in workflow_groups %}
+                <optgroup label="{{ group }}">
+                    {% for w in workflows %}<option value="{{ w.id }}" {% if wf == w %}selected{% endif %}>{{ w.label }} ({{ w.flow_cell_type.num_lanes }} lane{% if w.flow_cell_type.num_lanes != 1 %}s{% endif %} × {{ w.flow_cell_type.max_m_reads_per_lane | m_reads }} M)</option>{% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+            {% else %}
+            <div class="plan-fc-workflow" title="Set by the experiment's workflow; change it on the experiment page">
+                {{ exp.workflow.label }} · {% if container.shared_lanes %}shared lanes{% else %}separate lanes{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% if editable_plan %}
+        {# only real (LIMS) pools go on an experiment #}
+        {% set blocker = container.experiment_blocker %}
+        {{ modal_button("Create experiment", url_for('ExperimentForm.Create', flow_cell_design_id=plan.id), class="btn btn-sm btn-primary",
+            disabled=blocker is not none, disabled_tooltip=blocker) }}
+        {% if container.num_without_lanes %}<span class="plan-fc-warn" title="Pools that are not planned on any lane yet"><i class="bi bi-exclamation-triangle"></i> {{ container.num_without_lanes }} without a lane</span>{% endif %}
+        <span class="plan-fc-foot-icons">
+            {% if can_spread %}{{ spread_button }}{% endif %}
+            {% if plan %}{{ fc_entry_buttons(plan) }}{% endif %}
+            {{ confirm_action_button(text='<i class="bi bi-trash"></i>' | safe, title="Remove this flow cell plan",
+                body="Its pools go back to Pools to place. Nothing else is changed.",
+                url=url_for('delete_plan', flow_cell_design_id=plan.id), method="hx-delete", class="plan-icon") }}
+        </span>
+        {% elif exp %}
+        {% if container.num_without_lanes %}<span class="plan-fc-warn" title="Pools that are not planned on any lane yet"><i class="bi bi-exclamation-triangle"></i> {{ container.num_without_lanes }} without a lane</span>{% endif %}
+        {% if plan or can_spread %}<span class="plan-fc-foot-icons">
+            {% if can_spread %}{{ spread_button }}{% endif %}
+            {% if plan %}{{ fc_entry_buttons(plan) }}{% endif %}
+        </span>{% endif %}
+        {% endif %}
+    </footer>
+</section>
+{% endmacro %}

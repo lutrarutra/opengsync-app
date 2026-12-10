@@ -106,12 +106,22 @@ def format_markdown(value: str) -> str:
     from ..utils.io import render_markdown
     return Markup(render_markdown(value))
 
+def m_reads(value: float | int | None) -> str:
+    """Million reads for display: one decimal at most ("12.5", "400"), thousands grouped with a narrow no-break
+    space so they read easily and never split over lines ("12 595")."""
+    if value is None or value != value:  # None or NaN
+        return ""
+    value = round(float(value), 1)
+    text = f"{value:,.1f}" if value % 1 else f"{int(value):,}"
+    return text.replace(",", "\u202f")
+
 j2.env.filters["format_timestamp"] = format_timestamp
 j2.env.filters["format_datetime"] = format_datetime
 j2.env.filters["format_short_date"] = format_short_date
 j2.env.filters["format_markdown"] = format_markdown
 j2.env.filters["weekday_name"] = weekday_name
 j2.env.filters["filesize"] = filesize
+j2.env.filters["m_reads"] = m_reads
 j2.env.filters["hs_string"] = hs_string
 j2.env.filters["js_data"] = js_data
 

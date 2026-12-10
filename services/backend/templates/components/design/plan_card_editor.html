@@ -1,0 +1,75 @@
+{# Inline editor for one property of a planning board card; opened by the card's icons. #}
+{% from 'components/button.jinja2' import confirm_action_button %}
+{% set card_target = "#plan-card-" ~ card_key %}
+{% set close %}<button type="button" class="plan-editor-close" aria-label="Close" onclick="this.closest('.plan-card-editor').innerHTML=''"><i class="bi bi-x-lg"></i></button>{% endset %}
+
+{% if kind == 'date' %}
+<form class="plan-editor" hx-post="{{ url_for('set_plan_card_date', **card_ref) }}" hx-target="{{ card_target }}" hx-swap="outerHTML">
+    <div class="plan-editor-head"><span>Expected arrival</span>{{ close }}</div>
+    <input type="date" class="form-control form-control-sm" name="expected_date" value="{{ design.expected_date or '' }}" autofocus>
+    <div class="plan-editor-buttons">
+        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+        {% if design.expected_date %}<button type="button" class="btn btn-sm btn-link" hx-post="{{ url_for('set_plan_card_date', **card_ref) }}" hx-vals='{"expected_date": ""}' hx-target="{{ card_target }}" hx-swap="outerHTML">Clear</button>{% endif %}
+    </div>
+</form>
+
+{% elif kind == 'hold' %}
+<form class="plan-editor" hx-post="{{ url_for('set_plan_card_hold', **card_ref) }}" hx-target="{{ card_target }}" hx-swap="outerHTML">
+    <div class="plan-editor-head"><span>Put on hold because</span>{{ close }}</div>
+    <input type="text" class="form-control form-control-sm" name="hold_reason" maxlength="256" value="{{ design.hold_reason or '' }}" placeholder="e.g. qPCR before loading" required autofocus>
+    <div class="plan-editor-buttons"><button type="submit" class="btn btn-sm btn-primary">Put on hold</button></div>
+</form>
+
+{% elif kind == 'link' %}
+<form class="plan-editor" hx-post="{{ url_for('set_plan_card_links', **card_ref) }}"
+    data-search-select-float data-search-select-min-width="520"
+    hx-on::confirm="plan_board_confirm_link_form(event, {{ design.id | tojson }}, {{ design.pool_id | tojson }})"
+    hx-target="#plan-board" hx-swap="outerHTML">
+    <div class="plan-editor-head"><span>Stand for a LIMS pool</span>{{ close }}</div>
+    {{ link_form.pool_id.render() }}
+    <p class="plan-editor-note">The card then follows the pool's status and request. The pool is not changed, except that on a Draft experiment's flow cell it joins the experiment.</p>
+    <div class="plan-editor-buttons"><button type="submit" class="btn btn-sm btn-primary">Save</button></div>
+</form>
+
+{% elif kind == 'details' %}
+{% set v = values or {} %}
+{% set cycles = v.get('cycles') if 'cycles' in v else (design.cycles_r1 ~ '-' ~ design.cycles_i1 ~ '-' ~ design.cycles_i2 ~ '-' ~ design.cycles_r2 if design.cycles_r1 is not none else '') %}
+<form class="plan-editor" hx-post="{{ url_for('set_plan_card_details', **card_ref) }}"
+    hx-target="#plan-board" hx-swap="outerHTML">
+    <div class="plan-editor-head"><span>Details</span>{{ close }}</div>
+    {% if design.pool %}
+    <input type="hidden" name="name" value="{{ design.pool.name }}">
+    {% else %}
+    <label class="plan-field"><span>Name</span><input class="form-control form-control-sm" name="name" maxlength="64" required value="{{ v.get('name', design.name) }}" autofocus></label>
+    {% endif %}
+    <label class="plan-field"><span>Library type</span>
+        {% set sel = v.get('library_type', design.library_type.id if design.library_type else '') | string %}
+        <select class="form-select form-select-sm" name="library_type">
+            <option value="">Not known</option>
+            {% for t in library_types %}<option value="{{ t.id }}" {% if sel == t.id | string %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+    </label>
+    <div class="plan-field-row">
+        <label class="plan-field"><span>Samples</span><input class="form-control form-control-sm" name="num_samples" type="number" min="0" value="{{ v.get('num_samples', design.num_samples if design.num_samples is not none else '') }}"></label>
+        <label class="plan-field"><span>Reads, M</span><input class="form-control form-control-sm" name="num_m_requested_reads" inputmode="decimal" value="{{ v.get('num_m_requested_reads', '%g' | format(design.num_m_requested_reads) if design.num_m_requested_reads is not none else '') }}"></label>
+    </div>
+    <label class="plan-field"><span>Cycles R1-I1-I2-R2</span><input class="form-control form-control-sm plan-mono" name="cycles" value="{{ cycles }}" placeholder="51-8-8-51"></label>
+    <div class="plan-editor-buttons">
+        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+        {% if design.id is not none %}
+        {{
+            confirm_action_button(
+                text="Clear notes" if design.pool else "Remove card",
+                title="Clear the notes on this pool" if design.pool else "Remove this card",
+                body="Date, notes, to-dos, hold, details and flow cell plan on this card are cleared. The pool is not touched." if design.pool
+                    else "The card is removed from the board. Linked requests and pools are not touched.",
+                url=url_for('delete_plan_card', pool_design_id=design.id),
+                method="hx-delete",
+                class="btn btn-sm btn-link text-danger ms-auto",
+            )
+        }}
+        {% endif %}
+    </div>
+</form>
+{% endif %}
+{% if error %}<p class="plan-editor-error" role="alert">{{ error }}</p>{% endif %}

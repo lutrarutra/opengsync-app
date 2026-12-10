@@ -138,10 +138,11 @@ def htmx_response(
     else:
         headers = {"HX-Trigger": "contentUpdated"}
 
+    # response headers htmx reads to override the request's hx-target / hx-swap
     if re_target:
-        headers["HX-Target"] = re_target
+        headers["HX-Retarget"] = re_target
     if re_swap:
-        headers["HX-Swap"] = re_swap
+        headers["HX-Reswap"] = re_swap
     
     if redirect:
         headers["HX-Redirect"] = redirect.__str__()

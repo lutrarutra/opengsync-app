@@ -99,6 +99,58 @@
     cursor: default;
 }
 
+/* ── customizable tab bars of insiders (js/tab-menu.js, js/page-tabs.js, js/dashboard-layout.js) ── */
+
+/* right-click menu on a tab (Hide tab, Reset); Bootstrap's .dropdown-menu look */
+.tab-context-menu {
+    position: fixed;
+    z-index: 1080;
+    margin: 0;
+}
+
+/* ⋯ button after a page's tab bar, listing hidden tabs; carries the bar's bottom border like the arrows */
+.page-tabs-more {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid #dee2e6;
+    padding-left: 4px;
+
+    > button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--color-gray-600);
+
+        &:hover,
+        &[aria-expanded="true"] {
+            background-color: var(--color-gray-200);
+            color: var(--color-gray-800);
+        }
+    }
+}
+
+/* a hidden tab opened from the ⋯ menu or a link: temporary until dragged */
+.page-tabs .nav-item.is-preview > .nav-link {
+    font-style: italic;
+}
+
+.page-tabs .nav-item.sortable-ghost {
+    opacity: 0.4;
+}
+
+.page-tabs-hint {
+    padding-top: 0;
+    font-size: 0.75rem;
+    color: var(--color-gray-500);
+}
+
 .modal-content {
     display: flex;
     flex-direction: column;

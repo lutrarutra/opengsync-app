@@ -17,6 +17,7 @@
     scrollbar-color: var(--bs-gray-400) transparent; /* Thumb color / Track color */
     &::-webkit-scrollbar {
         width: 6px; /* Width of the entire scrollbar */
+        height: 6px; /* the same for a horizontal one */
     }
     &::-webkit-scrollbar-track {
         background: transparent; /* Removes the "border" or background of the track */

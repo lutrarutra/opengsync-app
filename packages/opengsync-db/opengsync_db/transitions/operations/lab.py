@@ -101,4 +101,10 @@ BA_REPORT = operation(
     where=[B + "forms/workflows/ba_report/CompleteBAReport.py"],
 )
 
+LANE_QC = operation(
+    "qc.lanes", "Lane QC", K.WORKFLOW, E.EXPERIMENT,
+    where=[B + "forms/workflows/lane_qc/QCLanesForm.py", B + "forms/workflows/lane_qc/UnifiedQCLanesForm.py"],
+    doc="Changes no status; its lane Qubit and fragment sizes are dated through value_change.",
+)
+
 ALL = collect(globals())

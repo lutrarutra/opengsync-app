@@ -22,6 +22,7 @@ from . import (
     seq_runs,
     share_tokens,
     shared_browser,
+    timeline,
     users,
 )
 
@@ -50,6 +51,7 @@ router.include_router(lab_preps.router, dependencies=[Depends(dependencies.requi
 router.include_router(protocols.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(seq_runs.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(share_tokens.router, dependencies=[Depends(dependencies.require_insider)])
+router.include_router(timeline.router, dependencies=[Depends(dependencies.require_insider)])
 
 # Admin-only routes
 router.include_router(admin.router)

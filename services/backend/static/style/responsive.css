@@ -1,12 +1,12 @@
 /* grey side margins and the content padding inside them; the navbar aligns to the content edges (navbar.css) */
 :root {
-    --page-margin: max(10%, 120px);
+    --page-margin: max(6%, 100px, calc((100vw - 1800px) / 2));
     --page-padding: 10px;
 }
 
 @media screen and (min-width: 1001px) and (max-width: 1440px) {
     :root {
-        --page-margin: 5%;
+        --page-margin: 3.5%;
         --page-padding: 5px;
     }
 }
@@ -16,6 +16,19 @@
         --page-margin: 0px;
         --page-padding: 5px;
     }
+}
+
+/* the Design page's planning board and the Timeline use the full width: no side margins until the screen is
+   wider than 2600px (ultrawides), then margins keep the content at 2600px. Comes after the rules above and is
+   more specific, so it applies at every width */
+:root:has(.plan-board-page, .timeline-page) {
+    --page-margin: max(0px, calc((100vw - 2600px) / 2));
+    --page-padding: 8px;
+}
+
+/* the Timeline goes edge to edge: no padding around it */
+:root:has(.timeline-page) {
+    --page-padding: 0px;
 }
 
 #main {

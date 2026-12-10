@@ -1,3 +1,4 @@
+{% from "components/timeline-button.jinja2" import timeline_button with context %}
 {% from 'components/metadata_group.jinja2' import metadata_group, metadata_group_textarea, metadata_group_link, metadata_group_email_link %}
 {% from 'components/tooltip.jinja2' import tooltip %}
 {% from 'components/workflow_tile.jinja2' import workflow_tile with context %}
@@ -12,6 +13,7 @@
             <h1>{{ pool.name }}{% if pool.clone_number > 0 %}<sup class="clone-number">(re:{{ pool.clone_number }})</sup>{% endif %}</h1>
         </div>
         <div class="page-controls">
+            {{ timeline_button("pool", pool.id) }}
             {% set can_edit_pool = access_level >= C.AccessLevel.WRITE %}
             {% set can_remove_libraries = current_user.is_admin or (current_user.is_insider and pool.status == C.PoolStatus.DRAFT) %}
             <span {% if not can_edit_pool %}
@@ -66,7 +68,7 @@
         {{ pool_status_bar(pool) }}
     </div>
 
-    <ul class="nav nav-tabs page-tabs" role="tablist">
+    <ul class="nav nav-tabs page-tabs" data-tabs-key="pool" role="tablist">
         {% if pool.status == C.PoolStatus.REPOOLED %}
         <li class="nav-item" role="presentation">
             <button class="nav-link active" data-bs-toggle="tab"

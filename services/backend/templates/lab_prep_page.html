@@ -1,3 +1,4 @@
+{% from "components/timeline-button.jinja2" import timeline_button with context %}
 {% from "components/tooltip.jinja2" import tooltip %}
 {% from "components/metadata_group.jinja2" import metadata_group, metadata_group_link, metadata_group_email_link %}
 {% from "components/form_group.jinja2" import form_group %}
@@ -13,6 +14,7 @@
             <h1>{{ lab_prep.display_name }} <span class="desc">{{ lab_prep.checklist_type.label }} - {{ lab_prep.service_type.abbreviation }} - {{ lab_prep.status.label }} {{ lab_prep.status.icon }}</span></h1>
         </div>
         <div class="page-controls">
+            {{ timeline_button("prep", lab_prep.id) }}
             <div class="dropdown">
                 <button class="btn btn-warning dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                     Manage
@@ -75,7 +77,7 @@
         </div>
     </div>
 
-    <ul class="nav nav-tabs page-tabs" role="tablist">
+    <ul class="nav nav-tabs page-tabs" data-tabs-key="lab_prep" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" data-bs-toggle="tab"
             data-bs-target="#lab_prep-libraries-tab" type="button" role="tab"

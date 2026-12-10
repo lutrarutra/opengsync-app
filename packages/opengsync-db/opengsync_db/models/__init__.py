@@ -30,7 +30,7 @@ from .Kit import Kit
 from .FlowCellDesign import FlowCellDesign
 from .PoolDesign import PoolDesign
 from .SharePath import SharePath
-from .StatusHistory import OperationRun, StatusChange
+from .StatusHistory import OperationRun, StatusChange, ValueChange
 from .ShareToken import ShareToken
 from .DataPath import DataPath
 from .Protocol import Protocol

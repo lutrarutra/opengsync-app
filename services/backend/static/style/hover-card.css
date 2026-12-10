@@ -1,0 +1,127 @@
+/* HoverCard (static/js/hover-card.js): a rich card next to an element on hover or focus. Content classes:
+   .hc-head (title row; --hc-accent colours its bar), .hc-when, .hc-sub, .hc-details (a dl), .hc-link. */
+.hover-card {
+    position: fixed;
+    z-index: 1080;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--color-gray-300);
+    background-color: var(--color-white, #fff);
+    box-shadow: 0 8px 28px rgba(15, 30, 40, 0.18);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    color: var(--color-gray-800);
+
+    &[hidden] {
+        display: none;
+    }
+}
+
+.hc-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 4px solid var(--hc-accent, var(--color-gray-400));
+    background-color: color-mix(in srgb, var(--hc-accent, var(--color-gray-400)) 8%, white);
+
+    > .hc-title {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        font-size: 0.85rem;
+    }
+}
+
+.hc-chip {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+    background-color: var(--color-gray-200);
+    color: var(--color-gray-700);
+
+    &.done {
+        background-color: #e6f2dc;
+        color: var(--color-cemm-green-dark);
+    }
+
+    &.ongoing {
+        background-color: #fdebd9;
+        color: #b25e0a;
+    }
+
+    &.planned {
+        background-color: #e1f3f7;
+        color: var(--color-cemm-secondary-darker);
+    }
+}
+
+.hc-body {
+    display: grid;
+    gap: 6px;
+    padding: 8px 12px 10px;
+}
+
+.hc-when {
+    font-family: var(--bs-font-monospace);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-gray-900);
+
+    small {
+        font-family: var(--bs-font-sans-serif);
+        color: var(--color-gray-600);
+        margin-left: 4px;
+    }
+}
+
+.hc-sub {
+    color: var(--color-gray-600);
+    overflow-wrap: anywhere;
+}
+
+.hc-progress {
+    height: 5px;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: var(--color-gray-200);
+
+    > i {
+        display: block;
+        height: 100%;
+        background-color: var(--hc-accent, var(--color-cemm-green));
+    }
+}
+
+.hc-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 10px;
+    margin: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--color-gray-200);
+
+    dt {
+        font-weight: 400;
+        color: var(--color-gray-600);
+    }
+
+    dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+.hc-link {
+    justify-self: start;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}

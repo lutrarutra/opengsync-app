@@ -565,6 +565,27 @@ window.SearchSelect = (() => {
             const up = below < Math.min(LIST_MAX_HEIGHT, this.list.scrollHeight) && above > below;
             this.root.classList.toggle("up", up);
             this.list.style.maxHeight = Math.max(Math.min(LIST_MAX_HEIGHT, up ? above : below), 120) + "px";
+
+            // Inside a [data-search-select-float] container (e.g. a narrow planning board card) the list floats over
+            // the page: at least data-search-select-min-width wide, kept on screen, and not clipped by the container
+            const float = this.root.closest("[data-search-select-float]");
+            if (float) {
+                const minWidth = parseInt(float.dataset.searchSelectMinWidth || "0", 10);
+                const width = Math.min(Math.max(rect.width, minWidth), window.innerWidth - 16);
+                const left = Math.max(8, Math.min(rect.left, window.innerWidth - 8 - width));
+                Object.assign(this.list.style, {
+                    position: "fixed", margin: "0", right: "auto",
+                    left: left + "px", width: width + "px",
+                    top: up ? "auto" : (rect.bottom + 2) + "px",
+                    bottom: up ? (window.innerHeight - rect.top + 2) + "px" : "auto",
+                });
+                if (!this.floatListener) {
+                    // follow the field while anything scrolls; it closes on blur as usual
+                    this.floatListener = () => { if (this.isOpen) this._place(); };
+                    window.addEventListener("scroll", this.floatListener, true);
+                    window.addEventListener("resize", this.floatListener);
+                }
+            }
         }
 
         static init(container = document) {

@@ -136,6 +136,8 @@ jobs:
   # run, so a failing release tag publishes nothing and :latest never moves for
   # some images but not others. PRs build without pushing.
   publish-backend:
+    # shown as build-backend on pull requests, which only build (push nothing)
+    name: ${{ github.event_name == 'push' && 'publish-backend' || 'build-backend' }}
     needs: [changes, test]
     if: >-
       !cancelled()
@@ -180,6 +182,8 @@ jobs:
             VERSION=${{ needs.changes.outputs.version }}
 
   publish-worker:
+    # shown as build-worker on pull requests, which only build (push nothing)
+    name: ${{ github.event_name == 'push' && 'publish-worker' || 'build-worker' }}
     needs: [changes, test]
     if: >-
       !cancelled()
@@ -226,6 +230,8 @@ jobs:
   # Postgres + pgBackRest. The image is validated by building it (pgBackRest
   # is installed and run at build time).
   publish-postgres:
+    # shown as build-postgres on pull requests, which only build (push nothing)
+    name: ${{ github.event_name == 'push' && 'publish-postgres' || 'build-postgres' }}
     needs: [changes, test]
     if: >-
       !cancelled()
@@ -268,6 +274,8 @@ jobs:
 
   # Nginx reverse proxy: a thin nginx layer with static assets baked in.
   publish-nginx:
+    # shown as build-nginx on pull requests, which only build (push nothing)
+    name: ${{ github.event_name == 'push' && 'publish-nginx' || 'build-nginx' }}
     needs: [changes, test]
     if: >-
       !cancelled()
@@ -312,6 +320,8 @@ jobs:
   # suite always runs first; a bad migration is the one artifact that can
   # damage data.
   publish-migrator:
+    # shown as build-migrator on pull requests, which only build (push nothing)
+    name: ${{ github.event_name == 'push' && 'publish-migrator' || 'build-migrator' }}
     needs: [changes, test]
     if: >-
       !cancelled()

@@ -17,6 +17,7 @@ import re
 import uuid
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from redis import Redis
 
@@ -117,6 +118,31 @@ def test_combined_submit_sets_every_lane_and_clears_state(
     assert_flash(response, "Saved!", "success")
     assert {_qc(lane) for lane in _lanes(session, experiment)} == {(1.5, 350, 2.5)}
     assert Redis(connection_pool=client.app.state.redis_pool).keys(f"LaneQCWorkflow:{params['uuid']}:*") == []  # type: ignore[attr-defined]
+
+
+def test_lane_qc_values_are_dated_under_the_lane_qc_operation(
+    client: TestClient, session: SyncSession, insider, insider_token: str,
+):
+    """The lane values get a date and an author (value_change, for Lab > Timeline), in both forms."""
+    for workflow, submit in ((COMBINED, "combined"), (SEPARATE, "separate")):
+        experiment = _experiment(session, insider, workflow)
+        lanes = _lanes(session, experiment)
+        params = _params(experiment)
+        _begin(client, insider_token, params)
+        if submit == "combined":
+            _submit_combined(client, insider_token, params)
+        else:
+            _submit_separate(client, insider_token, params, _separate_payload(lanes))
+
+        session.expire_all()
+        changes = session.execute(
+            sa.select(models.ValueChange).where(models.ValueChange.entity_type == "lane", models.ValueChange.entity_id.in_({lane.id for lane in lanes}))
+        ).scalars().all()
+        assert {(c.entity_id, c.attribute, c.new_value) for c in changes} == {
+            (lane.id, attribute, value) for lane in lanes
+            for attribute, value in (("original_qubit_concentration", "2.5"), ("avg_fragment_size", "350"))
+        }
+        assert {(c.run.operation, c.run.actor_id) for c in changes} == {("qc.lanes", insider.id)}
 
 
 @pytest.mark.parametrize("overrides", [

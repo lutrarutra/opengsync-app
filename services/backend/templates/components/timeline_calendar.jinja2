@@ -1,0 +1,43 @@
+{# The timeline calendar (static/js/timeline.js, server/core/timeline.py), shared by Lab > Timeline and the dashboard's
+   timeline panels: the calendar's frame (filled in by the script) and its legend. #}
+
+{# a legend swatch drawn like the event #}
+{% macro swatch(kind, shape, extra="") %}
+{% if shape == 'point' %}<i class="tl-ev tl-point tl-legend-ev {{ kind }} {{ extra }}"></i>{% else %}<span class="tl-ev tl-range tl-legend-ev {{ kind }} {{ extra }}"></span>{% endif %}
+{% endmacro %}
+
+{# the header strip: the tools over the label column, then the dates with the window under them (no scrollbar); the
+   rows follow the dates sideways and scroll up and down only, so the vertical scrollbar runs beside the rows #}
+{% macro calendar_frame() %}
+<div class="tlc-head">
+    <div class="tlc-head-tools"></div>
+    <div class="tlc-head-dates">
+        <div class="tlc-head-scroll"><div class="tlc-head-canvas"></div></div>
+        {# all the weeks loaded, and a window over those in view: drag it to move, its edges to zoom #}
+        <div class="tlc-brush">
+            <span class="tlc-brush-today" title="Today"></span>
+            <div class="tlc-brush-window" role="slider" tabindex="0" aria-label="Weeks in view: drag to move, drag the edges to zoom; arrows move a week, + and - zoom, Home goes to today">
+                <span class="tlc-brush-edge left" data-edge="left" title="Drag to zoom"></span>
+                <span class="tlc-brush-edge right" data-edge="right" title="Drag to zoom"></span>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="tlc-scroll minimal-scrollbar"><div class="tlc-canvas tlc-body-canvas"></div></div>
+{% endmacro %}
+
+{# the event types (the script shows those of the view), with the Relevant / All switch first: in a view with
+   relevant events (EventType.relevant), only those, or every event #}
+{% macro timeline_legend(event_types) %}
+<footer class="timeline-legend">
+    <span class="tl-legend-filter" hidden>
+        <span class="tlc-seg" role="group" aria-label="Events shown">
+            <button type="button" class="tlc-btn" data-tl-events="relevant" aria-pressed="true">Relevant</button>
+            <button type="button" class="tlc-btn" data-tl-events="all" aria-pressed="false" title="Every event">All</button>
+        </span>
+    </span>
+    {% for kind, t in event_types.items() %}<span data-kind="{{ kind }}" data-views="{{ t.views | join(' ') }}" data-relevant="{{ t.relevant | join(' ') }}">{{ swatch(kind, 'point' if t.shape == 'point' else 'range', 'tl-small' if t.small else '') }}{{ t.label }}</span>{% endfor %}
+    <span class="tl-legend-sep" title="Worked out from the events, not stored: projects from a request's acceptance to the data release (again when reopened); open pools, requests and experiments from their acceptance or creation until today"><i class="tl-active tl-legend-active"></i> open</span>
+    <span class="tl-legend-sep"><i class="tl-ev tl-point tl-legend-ev submitted"></i> happened · <i class="tl-ev tl-point tl-legend-ev submitted planned"></i> ahead or under way</span>
+</footer>
+{% endmacro %}

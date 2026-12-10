@@ -220,6 +220,11 @@
     <script src="{{ url_for('static', filename='js/colors.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cookie.js') }}"></script>
     <script src="{{ url_for('static', filename='js/nav.js') }}"></script>
+    {% if current_user and current_user.is_insider %}
+    {# customizable tab bars: dashboard dock and the main pages' tabs (reorder, hide) #}
+    <script src="{{ url_for('static', filename='js/tab-menu.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/page-tabs.js') }}"></script>
+    {% endif %}
     <script src="{{ url_for('static', filename='js/navbar.js') }}"></script>
     <script src="{{ url_for('static', filename='js/clickable-cards.js') }}"></script>
     <script src="{{ url_for('static', filename='js/callbacks.js') }}"></script>

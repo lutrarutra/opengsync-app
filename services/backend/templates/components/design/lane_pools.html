@@ -1,0 +1,140 @@
+{# Lane pools (plan_lanes): the flow cell's pools against its lanes. Every change (a box, or an auto-assignment)
+   is posted to lane-pools/check and the lanes are checked again for barcode clashes; nothing is written until
+   Save. assignment: plan_lanes.Assignment, ref: the flow cell's query parameters. #}
+{% from "components/barcode_clashes_table.jinja2" import barcode_clashes_table with context %}
+{% from "components/legends.jinja2" import icon_legend %}
+{% from "components/design/plan_card_macros.html" import lane_circle %}
+{% set container = assignment.container %}
+{% set fct = container.flow_cell_type %}
+{% set check_url = url_for('check_lane_pools', **ref) %}
+<div class="modal-content lane-pools" id="lane-pools">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Lane pools: {{ container.name }}</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    </div>
+    <div class="modal-body">
+        <form id="lane-pools-form" hx-post="{{ check_url }}" hx-trigger="change" hx-target="#lane-pools" hx-swap="outerHTML">
+            <div class="lane-pools-toolbar">
+                <span class="lane-pools-flowcell">{{ container.workflow.label if container.workflow else fct.label }} · {{ container.num_lanes }} lanes × {{ fct.max_m_reads_per_lane | m_reads }} M</span>
+                <span class="lane-pools-auto">
+                    Auto-assign:
+                    <button type="button" class="btn btn-sm btn-outline-secondary" hx-post="{{ url_for('check_lane_pools', auto='fill', **ref) }}" hx-include="#lane-pools-form"
+                        hx-target="#lane-pools" hx-swap="outerHTML" title="Fill the lanes up in order, as few pools split as possible; the last lanes stay free for pools still to come">Fill lanes</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" hx-post="{{ url_for('check_lane_pools', auto='even', **ref) }}" hx-include="#lane-pools-form"
+                        hx-target="#lane-pools" hx-swap="outerHTML" title="About the same reads on every lane, as few pools split as possible">Spread evenly</button>
+                </span>
+            </div>
+            {% if note %}<p class="lane-pools-note"><i class="bi bi-info-circle"></i> {{ note }}. Check the lanes, then save.</p>{% endif %}
+
+            <table class="table table-sm lane-pools-table">
+                <thead>
+                    <tr>
+                        <th>Pool</th>
+                        <th class="num">Reads, M</th>
+                        <th class="num">Libraries</th>
+                        {% for lane in assignment.lanes %}<th class="lane-col">{{ lane_circle(lane.share or 0, "Lane " ~ lane.number ~ ": " ~ (lane.m_reads | m_reads) ~ " / " ~ (lane.capacity | m_reads) ~ " M", lane.number) }}</th>{% endfor %}
+                        <th class="num">Per lane, M</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in assignment.pools %}
+                    <tr class="{% if not p.lanes %}lane-pools-nolane{% endif %}">
+                        <td class="lane-pools-pool">
+                            <input type="hidden" name="pool:{{ p.key }}" value="1">
+                            {% if p.pool %}<a href="{{ url_for('pool_page', pool_id=p.pool.id) }}" target="_blank">{{ p.name }}</a>{% else %}{{ p.name }} <span class="lane-pools-tag" title="A design pool: no libraries, no barcodes yet">design</span>{% endif %}
+                            {% if p.pool and p.without_barcode %}
+                            <span class="lane-pools-missing" title="No barcode yet: {{ p.without_barcode[:20] | join(', ') }}{% if p.without_barcode | length > 20 %}, …{% endif %}"><i class="bi bi-exclamation-triangle"></i> {{ p.without_barcode | length }} without barcode</span>
+                            {% endif %}
+                        </td>
+                        <td class="num">{% if p.num_m_reads %}{{ p.num_m_reads | m_reads }}{% else %}<span class="text-muted" title="Reads not known: auto-assignment leaves this pool as it is">?</span>{% endif %}</td>
+                        <td class="num">{% if p.pool %}{{ p.num_libraries }}{% else %}–{% endif %}</td>
+                        {% for lane in assignment.lanes %}
+                        <td class="lane-col lane-{{ lane.status }}">
+                            <input type="checkbox" class="form-check-input" name="lane:{{ p.key }}:{{ lane.number }}" value="1" aria-label="{{ p.name }} on lane {{ lane.number }}" {% if lane.number in p.lanes %}checked{% endif %}>
+                        </td>
+                        {% endfor %}
+                        <td class="num">{% if p.num_m_reads_per_lane %}{{ p.num_m_reads_per_lane | m_reads }}{% elif not p.lanes %}<span class="lane-pools-warn">no lane</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="3">Reads on the lane, M</th>
+                        {% for lane in assignment.lanes %}
+                        <td class="lane-col {% if lane.over %}lane-over{% endif %}" title="{{ lane.m_reads | m_reads }} of {{ lane.capacity | m_reads }} M">{{ lane.m_reads | m_reads }}{% if lane.share is not none %}<small>{{ (lane.share * 100) | round | int }}%</small>{% endif %}</td>
+                        {% endfor %}
+                        <td></td>
+                    </tr>
+                    <tr>
+                        <th colspan="3">Barcodes</th>
+                        {% for lane in assignment.lanes %}
+                        <td class="lane-col lane-{{ lane.status }}">
+                            {% if not lane.pools %}<span class="text-muted">–</span>
+                            {% elif lane.num_errors %}<span title="{{ lane.num_errors }} librar{{ 'ies' if lane.num_errors > 1 else 'y' }} with an identical barcode">❌ {{ lane.num_errors }}</span>
+                            {% elif lane.num_warnings %}<span title="{{ lane.num_warnings }} librar{{ 'ies' if lane.num_warnings > 1 else 'y' }} with a barcode less than 3 bases from another">⚠️ {{ lane.num_warnings }}</span>
+                            {% elif lane.unchecked %}<span title="Not every barcode is known: checked with the ones that are">⚠️</span>
+                            {% else %}<span title="{{ lane.num_barcoded }} libraries, no clashes">✅</span>{% endif %}
+                        </td>
+                        {% endfor %}
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+
+            {# one tab per lane with pools, the barcode table as in Check Barcode Clashes (all orientations) #}
+            {% set used = assignment.lanes | selectattr('pools') | list %}
+            {% if used %}
+            {% set used_numbers = used | map(attribute='number') | list %}
+            {% set shown = active_lane if active_lane in used_numbers else (used | selectattr('status', 'ne', 'ok') | map(attribute='number') | first or used_numbers[0]) %}
+            <input type="hidden" name="active_lane" value="{{ shown }}" id="lane-pools-active">
+            <ul class="nav nav-tabs lane-pools-tabs" role="tablist">
+                {% for lane in used %}
+                <li class="nav-item" role="presentation">
+                    <button type="button" class="nav-link {% if lane.number == shown %}active{% endif %} {% if lane.status == 'error' %}cemm-red{% elif lane.status == 'warning' %}cemm-yellow{% else %}cemm-green{% endif %}"
+                        data-bs-toggle="tab" data-bs-target="#lane-pools-lane-{{ lane.number }}" role="tab" aria-controls="lane-pools-lane-{{ lane.number }}"
+                        aria-selected="{{ 'true' if lane.number == shown else 'false' }}"
+                        onclick="document.getElementById('lane-pools-active').value = '{{ lane.number }}'">
+                        Lane {{ lane.number }}
+                    </button>
+                </li>
+                {% endfor %}
+            </ul>
+            <div class="tab-content lane-pools-tab-content">
+                {% for lane in used %}
+                <div class="tab-pane fade {% if lane.number == shown %}show active{% endif %}" id="lane-pools-lane-{{ lane.number }}" role="tabpanel">
+                    {% if lane.over %}<p class="lane-pools-unchecked"><i class="bi bi-exclamation-triangle"></i> Over capacity: {{ lane.m_reads | m_reads }} of {{ lane.capacity | m_reads }} M.</p>{% endif %}
+                    {% for p in lane.unchecked %}
+                    <p class="lane-pools-unchecked"><i class="bi bi-exclamation-triangle"></i>
+                        {% if not p.pool %}<b>{{ p.name }}</b> is a design pool: no barcodes yet, not checked.
+                        {% elif not p.num_libraries %}<b>{{ p.name }}</b> has no libraries: not checked.
+                        {% else %}<b>{{ p.name }}</b>: {{ p.without_barcode | length }} of {{ p.num_libraries }} libraries have no barcode yet and are not checked{% if p.without_barcode | length <= 8 %} ({{ p.without_barcode | join(', ') }}){% endif %}. The lane is checked with the other barcodes.{% endif %}
+                    </p>
+                    {% endfor %}
+                    {% if lane.num_barcoded %}
+                    {{ barcode_clashes_table(lane.barcodes) }}
+                    {% else %}
+                    <p class="text-muted">No barcodes on this lane yet.</p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </form>
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id">{{ container.name }}</div>
+        <div class="footer-info lane-pools-summary">
+            {% if changed %}<span class="lane-pools-changed"><i class="bi bi-pencil"></i> Not saved yet</span>{% endif %}
+            {% if assignment.num_without_lanes %}<span class="lane-pools-warn">{{ assignment.num_without_lanes }} without a lane</span>{% endif %}
+            {% if assignment.num_error_lanes %}<span class="lane-pools-err">Barcode clashes on {{ assignment.num_error_lanes }} lane{{ 's' if assignment.num_error_lanes > 1 }}</span>{% endif %}
+            {{ icon_legend({ "OK": "✅", "warning": "⚠️", "error": "❌"}) }}
+        </div>
+        <div class="footer-controls">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-success" hx-post="{{ url_for('save_lane_pools', **ref) }}" hx-include="#lane-pools-form"
+                {% if ref.get('origin') != 'experiment' %}hx-target="#plan-board" hx-swap="outerHTML"{% else %}hx-swap="none"{% endif %}
+                {% if assignment.num_error_lanes %}hx-confirm="Lane{{ 's' if assignment.num_error_lanes > 1 }} {{ assignment.lanes | selectattr('num_errors') | map(attribute='number') | join(', ') }} {{ 'have' if assignment.num_error_lanes > 1 else 'has' }} libraries with identical barcodes. Save anyway?"{% endif %}
+                hx-on::after-request="if (event.detail.successful) bootstrap.Modal.getOrCreateInstance(document.getElementById('fullscreen-modal')).hide()">Save lanes</button>
+        </div>
+    </div>
+</div>

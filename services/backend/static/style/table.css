@@ -1085,6 +1085,10 @@ table.barcode-clashes-table tbody td.index-cell {
     &.status-pending  { background: #fdf3e1; border-color: #f2d6a2; color: #8a5300; }
     &.status-done     { background: #e9f6ec; border-color: #c3e6cb; color: #23683a; }
     &.status-danger   { background: #fcebeb; border-color: #f3c7c7; color: #9b2c2c; }
+    &.status-attention { background: #ffe8a3; border-color: #f0b429; color: #7a4100; }
+    &.status-violet   { background: #f1eafb; border-color: #d9c7f2; color: #5b2d91; }
+    &.status-indigo   { background: #e9ebfb; border-color: #c8cdf2; color: #343f9b; }
+    &.status-cyan     { background: #e3f6fa; border-color: #b6e3ee; color: #0e6377; }
 }
 
 /* library type pill (components/library_type_badge_list.jinja2): "type │ mux │ flags" as one split chip */

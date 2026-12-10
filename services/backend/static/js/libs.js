@@ -3,6 +3,7 @@ let _jspreadsheetLoadPromise = null;
 let _univerLoadPromise = null;
 let _plotlyLoadPromise = null;
 let _interactjsLoadPromise = null;
+let _sortablejsLoadPromise = null;
 
 async function load_univer() {
     if (window.Univer && window.React && window.ECharts) {
@@ -117,6 +118,28 @@ function load_interactjs() {
     });
     console.log("Loading interact.js script...");
     return _interactjsLoadPromise;
+}
+
+// SortableJS (MIT): drag and drop between lists, used by the planning board
+function load_sortablejs() {
+    if (typeof Sortable !== 'undefined') {
+        return Promise.resolve(Sortable);
+    }
+    if (_sortablejsLoadPromise) {
+        return _sortablejsLoadPromise;
+    }
+    _sortablejsLoadPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = "https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js";
+        script.async = true;
+        script.onload = () => resolve(window.Sortable);
+        script.onerror = () => {
+            _sortablejsLoadPromise = null;
+            reject(new Error('Failed to load SortableJS script'));
+        };
+        document.head.appendChild(script);
+    });
+    return _sortablejsLoadPromise;
 }
 
 async function load_jspreadsheet(jssExtendedUrl = '/static/js/jss-extended.js') {

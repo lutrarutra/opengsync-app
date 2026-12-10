@@ -1,3 +1,4 @@
+{% from "components/timeline-button.jinja2" import timeline_button with context %}
 {% from "components/overview-graph.jinja2" import overview_button, overview_modal with context %}
 {% from 'components/metadata_group.jinja2' import metadata_group, metadata_group_textarea, metadata_group_link, metadata_group_email_link %}
 {% from 'components/tooltip.jinja2' import tooltip %}
@@ -14,6 +15,7 @@
         </div>
         <div class="page-controls">
             {{ overview_button("project-overview") }}
+            {{ timeline_button("project", project.id) }}
             <div class="dropdown">
                 <button class="btn btn-warning dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                     Manage
@@ -105,7 +107,7 @@
         {{ project_status_bar(project) }}
     </div>
 
-    <ul class="nav nav-tabs page-tabs" role="tablist">
+    <ul class="nav nav-tabs page-tabs" data-tabs-key="project" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" data-bs-toggle="tab"
             data-bs-target="#project-samples-tab" type="button" role="tab"
