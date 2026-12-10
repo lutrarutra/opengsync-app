@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, actions, models, categories as C
 
-from ..db.create_units import create_seq_request, create_library, create_project, create_sample, create_contact
+from ..db.create_units import create_seq_request, create_library, create_project, create_sample, create_contact, create_protocol
 from ._http import get, post_form, flush_redis, assert_htmx_redirect
 
 REVIEW_TAB = 'data-bs-target="#request-review-tab"'
@@ -104,7 +104,7 @@ def test_libraries_without_mux_skip_multiplexing_step(client: TestClient, sessio
 
     html = get(client, f"/seq_requests/{seq_request.id}", insider_token).text
 
-    assert _review_count(html).endswith("/12</span>")
+    assert _review_count(html).endswith("/13</span>")
 
 
 def test_mux_libraries_keep_multiplexing_step(client: TestClient, session: SyncSession, user, insider_token: str):
@@ -116,7 +116,7 @@ def test_mux_libraries_keep_multiplexing_step(client: TestClient, session: SyncS
 
     html = get(client, f"/seq_requests/{seq_request.id}", insider_token).text
 
-    assert _review_count(html).endswith("/13</span>")
+    assert _review_count(html).endswith("/14</span>")
 
 
 def test_review_shows_pi_contact_and_library_organisms(client: TestClient, session: SyncSession, user, insider_token: str):
@@ -313,3 +313,115 @@ def test_share_email_counts_toward_submit_checklist(client: TestClient, session:
     _with_share_email(session, seq_request)
     session.commit()
     assert _checklist_count(get(client, path, user_token).text) == '<span class="tab-count tab-count-pending">1/5</span>'
+
+
+# ── Library protocols (pooled / un-pooled libraries) ─────────────────────────
+
+def _review_checklist(session: SyncSession, seq_request_id: int) -> dict:
+    session.expire_all()
+    return session.get_one(sa.select(models.SeqRequest).where(models.SeqRequest.id == seq_request_id)).get_review_checklist()
+
+
+@pytest.mark.parametrize("submission_type", [C.SubmissionType.RAW_SAMPLES, C.SubmissionType.QC_ONLY])  # type: ignore[attr-defined]
+def test_protocol_step_not_relevant_without_libraries_submitted(
+    client: TestClient, session: SyncSession, user, insider_token: str, submission_type: C.SubmissionType,
+):
+    seq_request = create_seq_request(session, user, submission_type=submission_type)
+    create_library(session, user, seq_request)
+    session.commit()
+
+    assert _review_checklist(session, seq_request.id)["check_protocols"] is None
+    html = get(client, f"/htmx/seq_requests/{seq_request.id}/review-checklist", insider_token, htmx=True).text
+    assert "🚫 Check Library Protocols" in html
+
+
+@pytest.mark.parametrize("submission_type", [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES])  # type: ignore[attr-defined]
+def test_protocol_step_needs_a_read_structure_for_every_library(
+    client: TestClient, session: SyncSession, user, insider_token: str, submission_type: C.SubmissionType,
+):
+    seq_request = create_seq_request(session, user, submission_type=submission_type)
+    with_protocol, without_protocol = create_library(session, user, seq_request), create_library(session, user, seq_request)
+    protocol = create_protocol(session)
+    with_protocol.protocol_id = protocol.id
+    session.commit()
+
+    # Neither the protocol nor the other library has a read structure
+    assert _review_checklist(session, seq_request.id)["check_protocols"] is False
+    html = get(client, f"/htmx/seq_requests/{seq_request.id}/review-checklist", insider_token, htmx=True).text
+    assert "⚠️ Check Library Protocols" in html
+    assert client.app.url_path_for("LibraryProtocolReviewAction.Begin", seq_request_id=seq_request.id) in html  # type: ignore[attr-defined]
+
+    protocol.read_structure = "28T,10B,10B,90T"
+    session.save(protocol)
+    session.commit()
+    assert _review_checklist(session, seq_request.id)["check_protocols"] is False
+
+    without_protocol = session.get_one(sa.select(models.Library).where(models.Library.id == without_protocol.id))
+    without_protocol.read_structure = "50T,8B,8B,50T"
+    session.save(without_protocol)
+    session.commit()
+    assert _review_checklist(session, seq_request.id)["check_protocols"] is True
+    html = get(client, f"/htmx/seq_requests/{seq_request.id}/review-checklist", insider_token, htmx=True).text
+    assert "✅ Check Library Protocols" in html
+
+
+@pytest.mark.parametrize("action", ["review-check", "review-uncheck"])  # type: ignore[attr-defined]
+def test_protocol_step_cannot_be_toggled(client: TestClient, session: SyncSession, insider, insider_token: str, action: str):
+    seq_request = create_seq_request(session, insider)
+    session.commit()
+
+    response = _toggle(client, seq_request.id, action, "check_protocols", insider_token)
+
+    assert response.status_code == 400
+    assert _logs(session, seq_request.id) == []
+
+
+# ── Library.read_structure ───────────────────────────────────────────────────
+
+def test_library_read_structure_falls_back_to_the_protocol(session: SyncSession, user):
+    seq_request = create_seq_request(session, user)
+    library = create_library(session, user, seq_request)
+    assert library.read_structure is None  # no protocol, no own read structure
+
+    protocol = create_protocol(session)
+    library.protocol_id = protocol.id
+    session.save(library)
+    session.commit()
+    session.expire_all()
+    assert session.get_one(sa.select(models.Library).where(models.Library.id == library.id)).read_structure is None
+
+    protocol = session.get_one(sa.select(models.Protocol).where(models.Protocol.id == protocol.id))
+    protocol.read_structure = "28T,10B,10B,90T"
+    session.commit()
+    session.expire_all()
+    library = session.get_one(sa.select(models.Library).where(models.Library.id == library.id))
+    assert library.read_structure == "28T,10B,10B,90T"
+    assert library._read_structure is None
+
+    library.read_structure = "50T,8B,8B,50T"
+    session.commit()
+    session.expire_all()
+    library = session.get_one(sa.select(models.Library).where(models.Library.id == library.id))
+    assert library.read_structure == "50T,8B,8B,50T"
+    # Stored in the 'read_structure' column
+    assert session.scalar(sa.text("SELECT read_structure FROM library WHERE id = :id"), {"id": library.id}) == "50T,8B,8B,50T"
+
+
+def test_library_read_structure_expression(session: SyncSession, user):
+    seq_request = create_seq_request(session, user)
+    protocol = create_protocol(session)
+    protocol.read_structure = "28T,10B,10B,90T"
+    own, inherited, missing = (create_library(session, user, seq_request) for _ in range(3))
+    own.read_structure = "50T,8B,8B,50T"
+    own.protocol_id = protocol.id
+    inherited.protocol_id = protocol.id
+    session.commit()
+
+    rows = dict(session.execute(
+        sa.select(models.Library.id, models.Library.read_structure).where(models.Library.seq_request_id == seq_request.id)
+    ).all())
+
+    assert rows == {own.id: "50T,8B,8B,50T", inherited.id: "28T,10B,10B,90T", missing.id: None}
+    assert session.scalars(
+        sa.select(models.Library.id).where(models.Library.seq_request_id == seq_request.id, models.Library.read_structure.is_(None))
+    ).all() == [missing.id]

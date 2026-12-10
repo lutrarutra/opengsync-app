@@ -112,7 +112,7 @@
             <div class="row">
                 <div class="row">
                     {{ metadata_group("Type", library.type.abbreviation, class="col-3") }}
-                    {{ metadata_group("Assay", library.service_type.abbreviation, class="col-3") }}
+                    {{ metadata_group("Service", library.service_type.abbreviation, class="col-3") }}
                     {{ metadata_group("Sample/Pool Name", library.sample_name, class="col-3") }}
                     {{ metadata_group("Genome Reference", library.genome_ref.display_name, class="col-3") }}
                 </div>
@@ -139,12 +139,13 @@
                     metadata_group_link(
                         "Protocol", library.protocol.name,
                         url_for("protocol_page", protocol_id=library.protocol_id, from="library@" + library.id | string),
-                        class="col-5"
+                        class="col-3"
                     )
                 }}
                 {% else %}
-                {{ metadata_group("Protocol", "", class="col-5") }}
+                {{ metadata_group("Protocol", "", class="col-3") }}
                 {% endif %}
+                {{ metadata_group("Read Structure", library.read_structure or "", class="col-2") }}
                 {{
                     metadata_group(
                         "Nuclei Isolation",

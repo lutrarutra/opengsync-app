@@ -106,7 +106,7 @@ def flowcell(experiment_id: int | str) -> sa.Select:
         LibraryIndex.sequence_i7.label("sequence_i7"), LibraryIndex.sequence_i5.label("sequence_i5"),
         LibraryIndex.name_i7.label("name_i7"), LibraryIndex.name_i5.label("name_i5"),
         LibraryIndex.orientation.label("orientation"),
-        Protocol.read_structure.label("read_structure"), Protocol.name.label("protocol_name"),
+        Library.read_structure.label("read_structure"), Protocol.name.label("protocol_name"),
     ]
 
     query = sa.select(*columns).where(

@@ -35,6 +35,13 @@ class LibraryProtocolAnnotationForm(LibraryAnnotationWorkflowStep):
         if "protocol_id" not in self.library_table.columns:
             self.library_table["protocol_id"] = None
         self.library_table["protocol_id"] = self.library_table["protocol_id"].astype(pd.Int64Dtype())
+        # The protocols of the request's service type are listed first; typing searches all
+        if (service_type_id := workflow.metadata.get("service_type_id")) is not None:
+            service_type = C.ServiceType.get(int(service_type_id))
+            protocol_columns.suggest_by_service_type(
+                self.spreadsheet.columns["protocol_id"], "library_name",  # type: ignore[arg-type]
+                {name: service_type for name in self.library_table["library_name"].dropna().astype(str)},
+            )
         self.spreadsheet.set_data(self.library_table[["library_name", "protocol_id"]])
 
     @htmx_route("GET")

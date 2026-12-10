@@ -21,6 +21,7 @@ import sqlalchemy as sa
 from sqlalchemy import orm
 
 from opengsync_db import models, localize, utc_now, categories as C, actions, queries as Q
+from opengsync_db.core import read_structures
 from opengsync_db.transitions import status as transition_status
 
 NEXT_STEP_LIMIT = 30
@@ -52,6 +53,49 @@ def cycles_text(r1: int | None, i1: int | None, i2: int | None, r2: int | None) 
     if None in (r1, i1, i2, r2):
         return None
     return f"{r1}-{i1}-{i2}-{r2}"
+
+
+Cycles = tuple[int, int, int, int]
+"""R1, I1, I2, R2."""
+
+
+def design_cycles(design: models.PoolDesign) -> Cycles | None:
+    """The cycles set on the card, if all four are."""
+    values = (design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2)
+    return None if None in values else values  # type: ignore[return-value]
+
+
+@dataclass
+class PoolCycles:
+    """The most cycles per read any library of a LIMS pool needs, from the libraries' read structures
+    (Library.read_structure: its own or its protocol's)."""
+    cycles: Cycles | None
+    """None if no library has a read structure that maps to R1, I1, I2, R2."""
+    num_libraries: int
+    num_missing: int
+    """Libraries without a (mappable) read structure: then `cycles` may be too low."""
+
+    @property
+    def complete(self) -> bool:
+        return self.cycles is not None and self.num_missing == 0
+
+
+def pool_cycles(session: Any, pool_ids: Any) -> dict[int, PoolCycles]:
+    """PoolCycles of each pool (pools without libraries left out), in one query."""
+    pool_ids = sorted({pid for pid in pool_ids if pid is not None})
+    if not pool_ids:
+        return {}
+    L = models.Library
+    rows = session.execute(sa.select(L.pool_id, L.read_structure).where(L.pool_id.in_(pool_ids))).all()
+    per_pool: dict[int, list[dict[str, int] | None]] = {}
+    for pool_id, read_structure in rows:
+        per_pool.setdefault(pool_id, []).append(read_structures.cycles_per_read(read_structure) if read_structure else None)
+    result: dict[int, PoolCycles] = {}
+    for pool_id, libraries in per_pool.items():
+        known = [c for c in libraries if c is not None]
+        cycles = tuple(max(c.get(read, 0) for c in known) for read in read_structures.SEQUENCING_READS) if known else None
+        result[pool_id] = PoolCycles(cycles, len(libraries), len(libraries) - len(known))  # type: ignore[arg-type]
+    return result
 
 
 def is_manual(design: models.PoolDesign) -> bool:
@@ -222,22 +266,40 @@ def pool_lanes(design: models.PoolDesign, experiment: models.Experiment | None) 
     return design.lanes
 
 
-def cycle_target(experiment: models.Experiment | None, designs: list[models.PoolDesign]) -> list[int] | None:
+def max_cycles(cycles: list[Cycles | None]) -> Cycles | None:
+    """The most cycles per read (None values left out)."""
+    known = [c for c in cycles if c is not None]
+    return tuple(max(c[i] for c in known) for i in range(4)) if known else None  # type: ignore[return-value]
+
+
+def cycle_target(experiment: models.Experiment | None, cycles: list[Cycles | None]) -> list[int] | None:
     """The cycles a flow cell runs, R1, I1, I2, R2: its experiment's once all are set, else the most any of its
-    cards needs (cards without cycles left out)."""
+    cards needs (`cycles`: each card's, Card.cycle_values; cards without cycles left out)."""
     e = experiment
     if e is not None and None not in (e.r1_cycles, e.i1_cycles, e.i2_cycles, e.r2_cycles):
         return [e.r1_cycles or 0, e.i1_cycles or 0, e.i2_cycles or 0, e.r2_cycles or 0]
-    with_cycles = [d for d in designs if None not in (d.cycles_r1, d.cycles_i1, d.cycles_i2, d.cycles_r2)]
-    if not with_cycles:
-        return None
-    return [max(getattr(d, f"cycles_{r}") or 0 for d in with_cycles) for r in ("r1", "i1", "i2", "r2")]
+    most = max_cycles(cycles)
+    return list(most) if most is not None else None
 
 
-def card_cycle_target(design: models.PoolDesign) -> list[int] | None:
+def plan_cards(session: Any, plan: models.FlowCellDesign) -> list[Card]:
+    """The cards on a plan, with their pools' cycles (to work out what the plan needs)."""
+    designs = list(plan.pool_designs)
+    lookup = pool_cycles(session, [d.pool_id for d in designs])
+    return [make_card(d, lookup) for d in designs]
+
+
+def plan_cycles(session: Any, plan: models.FlowCellDesign) -> Cycles | None:
+    """The most cycles per read any card on the plan needs (as the board shows it)."""
+    return max_cycles([card.cycle_values for card in plan_cards(session, plan)])
+
+
+def card_cycle_target(session: Any, design: models.PoolDesign) -> list[int] | None:
     """The cycle target of the flow cell the card is on (None when on none), to render the card alone."""
     plan = design.flow_cell_design
-    return cycle_target(plan.experiment, list(plan.pool_designs)) if plan is not None else None
+    if plan is None:
+        return None
+    return cycle_target(plan.experiment, [card.cycle_values for card in plan_cards(session, plan)])
 
 
 @dataclass
@@ -250,6 +312,8 @@ class Card:
     """Next step of the request's route, from the status registry (same text as its Status tab)."""
     blocker: str | None = None
     """Why that step is not done yet, from the status registry."""
+    pool_cycles: PoolCycles | None = None
+    """The LIMS pool's cycles from its libraries' read structures."""
 
     @property
     def saved(self) -> bool:
@@ -292,9 +356,39 @@ class Card:
         return pool is not None and bool(reads(pool.num_m_reads_requested))
 
     @property
+    def cycles_from_pool(self) -> bool:
+        """The cycles come from the pool's libraries' read structures: when every library has one (they win over
+        the card's, as the pool's reads do), or when only some have one and the card has none."""
+        pc = self.pool_cycles
+        if pc is None or pc.cycles is None:
+            return False
+        return pc.complete or design_cycles(self.design) is None
+
+    @property
+    def cycle_values(self) -> Cycles | None:
+        if self.cycles_from_pool:
+            return self.pool_cycles.cycles  # type: ignore[union-attr]
+        return design_cycles(self.design)
+
+    @property
     def cycles(self) -> str | None:
-        d = self.design
-        return cycles_text(d.cycles_r1, d.cycles_i1, d.cycles_i2, d.cycles_r2)
+        values = self.cycle_values
+        return cycles_text(*values) if values is not None else None
+
+    @property
+    def cycles_title(self) -> str:
+        """Where the cycles come from, R1-I1-I2-R2."""
+        if not self.cycles_from_pool:
+            return "Cycles planned on this card, R1-I1-I2-R2"
+        return f"Most cycles any library of pool {self.design.pool.name} needs, from their read structures, R1-I1-I2-R2"  # type: ignore[union-attr]
+
+    @property
+    def cycles_incomplete(self) -> str | None:
+        """Why the pool's cycles may be too low: some libraries have no read structure."""
+        pc = self.pool_cycles
+        if not self.cycles_from_pool or pc is None or not pc.num_missing:
+            return None
+        return f"{pc.num_missing} of {pc.num_libraries} libraries have no read structure: the pool may need more cycles"
 
     @property
     def days_to_expected(self) -> int | None:
@@ -396,19 +490,14 @@ class Container:
     @property
     def cycles(self) -> str | None:
         """Most cycles any card needs per read, R1-I1-I2-R2."""
-        designs = [c.design for c in self.cards if c.cycles is not None]
-        if not designs:
-            return None
-        return cycles_text(
-            max(d.cycles_r1 or 0 for d in designs), max(d.cycles_i1 or 0 for d in designs),
-            max(d.cycles_i2 or 0 for d in designs), max(d.cycles_r2 or 0 for d in designs),
-        )
+        most = max_cycles([c.cycle_values for c in self.cards])
+        return cycles_text(*most) if most is not None else None
 
     @property
     def cycle_target(self) -> list[int] | None:
         """The cycles the flow cell runs, R1, I1, I2, R2: the experiment's once all are set, else the most any card
         needs. A card below it does not use the flow cell's full read length."""
-        return cycle_target(self.experiment, [c.design for c in self.cards])
+        return cycle_target(self.experiment, [c.cycle_values for c in self.cards])
 
     @property
     def experiment_blocker(self) -> str | None:
@@ -469,8 +558,9 @@ def _warnings(design: models.PoolDesign) -> list[str]:
     return warnings
 
 
-def make_card(design: models.PoolDesign) -> Card:
-    return Card(design, request_of(design), _warnings(design))
+def make_card(design: models.PoolDesign, cycles: dict[int, PoolCycles] | None = None) -> Card:
+    """cycles: the pools' cycles (pool_cycles), looked up for all cards at once."""
+    return Card(design, request_of(design), _warnings(design), pool_cycles=(cycles or {}).get(design.pool_id))  # type: ignore[arg-type]
 
 
 def _sort_key(card: Card) -> tuple:
@@ -613,10 +703,13 @@ def load(session: Any) -> Board:
         .limit(REAL_POOL_LIMIT)
     ).all()[::-1]
 
+    # every pool's cycles from its libraries' read structures, in one query
+    cycles = pool_cycles(session, [d.pool_id for d in designs] + [p.id for p in pools] + [p.id for e in experiments for p in e.pools])
+
     by_plan: dict[int, list[Card]] = {pid: [] for pid in plan_ids}
     loose: list[Card] = []
     for design in designs:
-        card = make_card(design)
+        card = make_card(design, cycles)
         if design.flow_cell_design_id is None:
             loose.append(card)
         else:
@@ -632,7 +725,7 @@ def load(session: Any) -> Board:
 
     def experiment_cards(experiment: models.Experiment, covered: set[int | None]) -> list[Card]:
         pools = sorted((p for p in experiment.pools if p.id not in covered), key=lambda p: p.id)
-        return [make_card(saved_designs.get(p.id) or pool_card_design(p)) for p in pools]
+        return [make_card(saved_designs.get(p.id) or pool_card_design(p), cycles) for p in pools]
 
     containers: list[Container] = []
     for experiment in lone_experiments:
@@ -645,7 +738,7 @@ def load(session: Any) -> Board:
     containers.sort(key=lambda c: (c.experiment is None, c.experiment.id if c.experiment else 0, c.plan.id if c.plan else 0))
 
     loose.sort(key=_sort_key)
-    pool_cards = [make_card(pool_card_design(p)) for p in pools]
+    pool_cards = [make_card(pool_card_design(p), cycles) for p in pools]
     # the next step of a request is looked up for a limited number of requests: cards with notes first
     _add_next_steps(session, loose + [c for ct in containers for c in ct.cards] + pool_cards)
     return Board(cards=loose, pool_cards=pool_cards, num_pools_total=num_pools_total, containers=containers, released=released)
@@ -670,7 +763,7 @@ def load_card(session: Any, pool_design_id: int) -> Card:
     design = session.scalars(
         sa.select(models.PoolDesign).where(models.PoolDesign.id == pool_design_id).options(*_DESIGN_OPTIONS)
     ).one()
-    card = make_card(design)
+    card = make_card(design, pool_cycles(session, [design.pool_id]))
     _add_next_steps(session, [card])
     return card
 

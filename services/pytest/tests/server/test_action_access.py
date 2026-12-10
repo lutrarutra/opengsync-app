@@ -67,6 +67,8 @@ SPECS = [
     Spec("SelectPoolLibrariesAction", "insider", (("pool_id", "pool"),)),
     Spec("LibraryPrepAction", "insider", (("lab_prep_id", "lab_prep"),)),
     Spec("ProcessSeqRequestAction", "insider", (("seq_request_id", "seq_request"),)),
+    Spec("LibraryProtocolReviewAction", "insider", (("seq_request_id", "seq_request"),)),
+    Spec("LabPrepLibraryProtocolsAction", "insider", (("lab_prep_id", "lab_prep"),)),
     Spec("AddSeqRequestAssigneeAction", "insider", (("seq_request_id", "seq_request"),)),
     Spec("AddProjectAssigneeAction", "insider", (("project_id", "project"),)),
     Spec("SharePathAction", "data_assigner"),

@@ -237,6 +237,16 @@
             color: var(--color-gray-500);
         }
 
+        /* Above the options relevant to the row (suggest), before anything is typed */
+        .jss_query_suggested {
+            padding: 0.25rem 0.75rem 0.375rem;
+            border-bottom: 1px solid var(--color-gray-200);
+            margin-bottom: 0.25rem;
+            color: var(--color-gray-500);
+            font-size: 0.8125rem;
+            font-style: italic;
+        }
+
         > tbody > tr > td.readonly {
             color: var(--color-cemm-blue-darker);
         }

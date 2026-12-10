@@ -17,6 +17,8 @@ def _relevant_review_steps(session: dependencies.SyncSession, seq_request: model
         checklist.pop("index_check")
     if seq_request.submission_type == C.SubmissionType.RAW_SAMPLES:
         checklist.pop("check_barcodes")
+    if seq_request.submission_type not in [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES]:
+        checklist.pop("check_protocols")
     if not checklist["check_multiplexing"] and not session.scalar(
         sa.select(sa.exists().where(models.Library.seq_request_id == seq_request.id, models.Library.is_multiplexed))
     ):

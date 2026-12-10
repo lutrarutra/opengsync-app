@@ -6,6 +6,7 @@ from opengsync_db import queries as Q, SyncSession, models, categories as C
 from opengsync_db.transitions import run_operation, create as create_ops, manual as manual_ops
 
 from ...core import responses, dependencies, exceptions as exc, plan_board
+from ...core.context import ctx
 from ...components import inputs
 from ..HTMXForm import HTMXForm, RouteFunc, FormFunc, htmx_route
 
@@ -40,6 +41,8 @@ class ExperimentForm(HTMXForm):
         self._context["open_plans"] = []
         self._context["plan_workflow"] = plan_board.plan_workflow
         self._context["plan_experiment_blocker"] = plan_board.experiment_blocker
+        # as the board shows them: the pools' cycles from their libraries' read structures, else the card's
+        self._context["plan_cycles"] = lambda plan: plan_board.plan_cycles(ctx.session, plan)
         if experiment is None and form_type == "edit":
             raise ValueError("Experiment must be provided for edit form.")
         elif experiment is not None and form_type == "create":
@@ -119,11 +122,12 @@ class ExperimentForm(HTMXForm):
                 form.name.data = plan.name
                 if (workflow := plan_board.default_workflow(plan.stored_flow_cell_type, plan.shared_lanes)) is not None:
                     form.workflow.data = workflow.id
-                if plan.pool_designs:
-                    form.r1_cycles.data = plan.r1_cycles or None
-                    form.i1_cycles.data = plan.i1_cycles or None
-                    form.i2_cycles.data = plan.i2_cycles or None
-                    form.r2_cycles.data = plan.r2_cycles or None
+                if (cycles := plan_board.plan_cycles(ctx.session, plan)) is not None:
+                    r1, i1, i2, r2 = cycles
+                    form.r1_cycles.data = r1 or None
+                    form.i1_cycles.data = i1 or None
+                    form.i2_cycles.data = i2 or None
+                    form.r2_cycles.data = r2 or None
             return form.make_response()
         return route
 

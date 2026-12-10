@@ -91,6 +91,8 @@ class Library(Base):
 
     protocol_id: Mapped[int | None] = mapped_column(sa.ForeignKey("protocol.id", ondelete="SET NULL"), nullable=True)
     protocol: Mapped["Protocol | None"] = relationship("Protocol", lazy="select")
+    _read_structure: Mapped[str | None] = mapped_column(sa.String(256), nullable=True, default=None, name="read_structure")
+    """Overrides the protocol's read structure (e.g. for libraries without a known protocol)."""
 
     original_library_id: Mapped[int | None] = mapped_column(sa.ForeignKey("library.id", ondelete="SET NULL"), nullable=True, default=None)
     original_library: Mapped["Library | None"] = relationship("Library", remote_side=[id], lazy="select")
@@ -132,6 +134,32 @@ class Library(Base):
         for rq in self.read_qualities:
             total_reads += rq.num_reads
         return total_reads
+
+    @hybrid_property
+    def read_structure(self) -> str | None:  # type: ignore[override]
+        """The library's own read structure, else its protocol's."""
+        if self._read_structure is not None:
+            return self._read_structure
+        if self.protocol_id is None:
+            return None
+        if "protocol" in orm.attributes.instance_state(self).unloaded:
+            if orm.object_session(self) is None:
+                raise orm.exc.DetachedInstanceError("Session is detached, cannot access 'read_structure' attribute.")
+            if self._is_async_context():
+                raise RuntimeError("Library.protocol must be loaded (e.g. selectinload) to read 'read_structure' in async context.")
+        return self.protocol.read_structure if self.protocol is not None else None
+
+    @read_structure.setter
+    def read_structure(self, value: str | None) -> None:  # type: ignore[override]
+        self._read_structure = value
+
+    @read_structure.expression
+    def read_structure(cls) -> sa.ColumnElement[str | None]:
+        from .Protocol import Protocol
+        return sa.func.coalesce(
+            cls._read_structure,
+            sa.select(Protocol.read_structure).where(Protocol.id == cls.protocol_id).correlate(cls).scalar_subquery(),  # type: ignore[arg-type]
+        )
 
     @hybrid_property
     def num_samples(self) -> int:  # type: ignore[override]

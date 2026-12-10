@@ -197,11 +197,24 @@ class SeqRequest(Base):
                 checklist[step] = checklist.get(step, False)
         checklist["check_barcodes"] = self.submission_type not in [SubmissionType.POOLED_LIBRARIES, SubmissionType.UNPOOLED_LIBRARIES] or self.all_indices_validated()
         checklist["index_check"] = None if self.submission_type in [SubmissionType.RAW_SAMPLES, SubmissionType.QC_ONLY] else self.all_indices_validated()
+        checklist["check_protocols"] = self.all_library_read_structures_set() if self.submission_type in [SubmissionType.POOLED_LIBRARIES, SubmissionType.UNPOOLED_LIBRARIES] else None
         checklist["auth_form_checked"] = checklist.get("auth_form_checked", None if self.seq_auth_form_file is None else False)
         checklist["submission_layout_checked"] = checklist.get("submission_layout_checked", None if not self.submission_layout else False)
         checklist["submission_processed"] = self.status > SeqRequestStatus.SUBMITTED
 
         return checklist
+
+    def all_library_read_structures_set(self) -> bool:
+        """True if every library of the request has a read structure, its own or its protocol's."""
+        if (session := orm.object_session(self)) is None:
+            raise orm.exc.DetachedInstanceError("Session detached, cannot check library read structures.")
+
+        from .Library import Library
+
+        return not session.scalar(sa.select(sa.exists().where(
+            Library.seq_request_id == self.id,
+            Library.read_structure.is_(None),
+        )))
 
     def all_indices_validated(self) -> bool:
         """True if every index of every library in the request is in FORWARD orientation or comes from a kit."""

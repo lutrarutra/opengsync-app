@@ -22,6 +22,7 @@ from .DilutePoolsAction import DilutePoolsAction
 from .SetExperimentCyclesAction import SetExperimentCyclesAction
 from .GenerateSequencerLoadingChecklistAction import GenerateSequencerLoadingChecklistAction
 from .EditLibraryPropertiesAction import EditLibraryPropertiesAction
+from .LibraryProtocolReviewAction import LibraryProtocolReviewAction, LabPrepLibraryProtocolsAction
 from .EditKitFeaturesAction import EditKitFeaturesAction
 from .LibraryFeaturesAction import LibraryFeaturesAction
 from .QueryBarcodeSequencesAction import QueryBarcodeSequencesAction
@@ -57,6 +58,8 @@ __all__ = [
     "SetExperimentCyclesAction",
     "GenerateSequencerLoadingChecklistAction",
     "EditLibraryPropertiesAction",
+    "LibraryProtocolReviewAction",
+    "LabPrepLibraryProtocolsAction",
     "EditKitFeaturesAction",
     "LibraryFeaturesAction",
     "QueryBarcodeSequencesAction",

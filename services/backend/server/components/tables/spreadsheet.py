@@ -389,6 +389,9 @@ class QueryColumn(SpreadSheetColumn):
     text that is none of the options: a new value, validated and cleaned up by ``name_column``, whose id is empty.
     ``resolve`` returns the ids of submitted texts it recognizes (e.g. pasted or uploaded identifiers), the other
     texts stay as they are.
+
+    ``set_suggestions`` lists the options relevant to a row first (until something is typed): rows are found by
+    the value of their cell in another column.
     """
 
     def __init__(
@@ -411,10 +414,24 @@ class QueryColumn(SpreadSheetColumn):
         self.allow_new = allow_new
         self.name_column = name_column
         self.labels: dict[int, str] = {}
+        self.suggest_by: str | None = None
+        self.suggestions: dict[str, dict[str, Any]] = {}
 
     @property
     def url(self) -> URL | None:
         return self._url() if callable(self._url) else self._url
+
+    def set_suggestions(self, key_label: str, suggestions: dict[str, tuple[dict[str, str], str | None]]) -> None:
+        """Options relevant to each row, requested with extra query parameters until something is typed.
+
+        ``key_label``: the column whose cell value identifies the row (as the cell holds it, e.g. "name [id]" in
+        a DBObjectColumn). ``suggestions``: that value -> (query parameters, hint naming the relevant options).
+        Rows without an entry get all options.
+        """
+        self.suggest_by = key_label
+        self.suggestions = {
+            key: {"params": params, "hint": hint} for key, (params, hint) in suggestions.items()
+        }
 
     def set_url(self, url: URL | Callable[[], URL | None] | None) -> None:
         """Change the queried route, e.g. to add query parameters from the request context."""

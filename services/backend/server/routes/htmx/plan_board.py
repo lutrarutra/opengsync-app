@@ -68,7 +68,7 @@ def _card(session: SyncSession, pool_design_id: int, message: str):
     session.expire_all()
     card = plan_board.load_card(session, pool_design_id)
     return responses.htmx_response(
-        template="components/design/plan_card.html", card=card, cycle_target=plan_board.card_cycle_target(card.design),
+        template="components/design/plan_card.html", card=card, cycle_target=plan_board.card_cycle_target(session, card.design),
         flash=_ok(message),
     )
 

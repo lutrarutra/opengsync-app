@@ -3,6 +3,7 @@
 {% from "components/button.jinja2" import confirm_action_button %}
 {% from "components/library_index_cell.jinja2" import library_index_cell with context %}
 {% from "components/tooltip.jinja2" import tooltip as tooltip_func %}
+{% from "components/read_structure_cell.jinja2" import read_structure_cell %}
 
 {% set completed_tooltip = "Completed lab preps cannot be edited." %}
 
@@ -303,6 +304,57 @@
                         </tbody>
                     </table>
                 </div>
+            </div>
+        </div>
+    </div>
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-protocol-overrides" aria-expanded="false" aria-controls="sops-accordiod-collapse-protocol-overrides">
+                <b>{% if read_structures_set is false %}⚠️{% else %}🔘{% endif %} Override Protocols and Read Structures (Optional)</b>
+            </button>
+        </h2>
+        <div id="sops-accordiod-collapse-protocol-overrides" class="accordion-collapse collapse collapsed" data-bs-parent="#sops-accordion">
+            <div class="accordion-body">
+                <b>Steps:</b>
+                <ol>
+                    <li>
+                        {% if lab_prep_completed %}<span {{ tooltip_func(completed_tooltip, "top", "warning") }}>{% endif %}
+                        <button class="btn-primary btn" data-bs-toggle="modal" data-bs-target="#fullscreen-modal"
+                        hx-get="{{ url_for('LabPrepLibraryProtocolsAction.Begin', lab_prep_id=lab_prep.id) }}"
+                        hx-target="#fullscreen-modal-content"
+                        hx-swap="innerHTML"{% if lab_prep_completed or not lab_prep.libraries %} disabled{% endif %}>Begin</button>{% if lab_prep_completed %}</span>{% endif %} Edit the protocol and read structure of each library
+                    </li>
+                </ol>
+                <b>Notes:</b>
+                <ul>
+                    <li>For libraries whose protocol is unknown or not listed, or that need a different read structure than their protocol's.</li>
+                    <li>A library's own read structure overrides its protocol's; it is required when the protocol is unknown or has no read structure.</li>
+                </ul>
+                {% if libraries_read_structure_missing %}
+                <div class="alert alert-warning">
+                    {{ libraries_read_structure_missing | length }} {{ "library has" if libraries_read_structure_missing | length == 1 else "libraries have" }} no read structure: {{ libraries_read_structure_missing | join(", ") }}
+                </div>
+                {% endif %}
+                {% if lab_prep.libraries %}
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <th scope="col" class="col-3">Library</th>
+                            <th scope="col" class="col-5">Protocol</th>
+                            <th scope="col" class="col-4">Read Structure</th>
+                        </thead>
+                        <tbody>
+                            {% for library in lab_prep.libraries %}
+                            <tr>
+                                <th scope="row">{{ library.name }}</th>
+                                <td>{% if library.protocol %}{{ library.protocol.name }}{% else %}<span class="text-muted">Not Selected</span>{% endif %}</td>
+                                <td>{{ read_structure_cell(library) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>

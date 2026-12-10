@@ -18,10 +18,11 @@
                         {% for plan in open_plans %}
                         {% set wf = plan_workflow(plan) %}
                         {% set blocker = plan_experiment_blocker(plan) %}
+                        {% set cycles = plan_cycles(plan) %}
                         <option value="{{ plan.id }}" {% if flow_cell_design and flow_cell_design.id == plan.id %}selected{% endif %}
                             {% if blocker %}disabled title="{{ blocker }}"{% endif %}
                             data-name="{{ plan.name }}" data-workflow="{{ wf.id if wf else '' }}"
-                            data-cycles="{{ [plan.r1_cycles or '', plan.i1_cycles or '', plan.i2_cycles or '', plan.r2_cycles or ''] | join(',') if plan.pool_designs else '' }}">{{ plan.name }}{% if plan.stored_flow_cell_type %} · {{ plan.stored_flow_cell_type.label }}{% endif %} · {{ plan.pool_designs | length }} pool{% if plan.pool_designs | length != 1 %}s{% endif %}{% if blocker %} · has design pools{% endif %}</option>
+                            data-cycles="{% if cycles %}{% for c in cycles %}{{ c or '' }}{% if not loop.last %},{% endif %}{% endfor %}{% endif %}">{{ plan.name }}{% if plan.stored_flow_cell_type %} · {{ plan.stored_flow_cell_type.label }}{% endif %} · {{ plan.pool_designs | length }} pool{% if plan.pool_designs | length != 1 %}s{% endif %}{% if blocker %} · has design pools{% endif %}</option>
                         {% endfor %}
                     </select>
                     <div id="experiment-plan-preview" class="mt-2"

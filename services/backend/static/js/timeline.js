@@ -7,6 +7,9 @@
 // only those records instead of a view, a row each with all their events, zoomed to fit them.
 // The dashboard's timeline panels (dashboard-insider.html) are more calendars on one page: Timeline.init(root) for
 // each, with data-view (one view, no switch) and data-key (its own zoom, Relevant / All and folded groups).
+// The page's address follows what it shows, so a link or a reload opens the same: ?view= (the dimension), &events=
+// (relevant or all) and the time window, either &days= (that many days, today at its usual place) or &start=&end=
+// (those days, ISO dates). These win over what this browser kept; the dashboard's panels leave the address alone.
 (function () {
     function init(root) {
         if (!root || root.dataset.tlcReady) return;
@@ -24,6 +27,9 @@
         const STORE = `timeline-zoom${SUFFIX}`;
         const VIEW_STORE = "timeline-view";
         const MAX_DAYS = 364;        // per fetch (the server takes at most 366)
+        // the page's own calendar keeps its settings in the address (not a dashboard panel)
+        const OWN_URL = !root.dataset.key && !root.closest(".tl-embedded");
+        const params = new URLSearchParams(OWN_URL ? location.search : "");
 
         // the date header scrolls sideways (its scrollbar sits under the dates) and the rows follow it; the rows scroll
         // up and down only, and pass sideways wheel and trackpad scrolling to the header
@@ -186,7 +192,8 @@
         const legend = root.closest(".tl-embedded") ? null : (root.closest(".timeline-page") || document).querySelector(".timeline-legend");
         const EVENTS_STORE = `timeline-events${SUFFIX}`;
         const fixedRelevant = fixedView && root.dataset.relevant !== undefined;
-        let onlyRelevant = fixedRelevant || localStorage.getItem(EVENTS_STORE) !== "all";
+        const eventsParam = ["relevant", "all"].includes(params.get("events")) ? params.get("events") : null;
+        let onlyRelevant = fixedRelevant || (eventsParam || localStorage.getItem(EVENTS_STORE)) !== "all";
         const RELEVANT = {};   // view -> Set of event kinds
         if (fixedRelevant) RELEVANT[fixedView] = new Set(root.dataset.relevant.split(" ").filter(Boolean));
         for (const item of legend?.querySelectorAll("[data-relevant]") || []) {
@@ -484,6 +491,59 @@
             brushWin.style.width = `${width}px`;
             brushToday.style.left = `${((today - from + 0.5) / total) * w}px`;
             brushWin.setAttribute("aria-valuetext", `${short(Math.floor(from + start))} – ${short(Math.floor(from + start + days - 1))}`);
+            queueUrl();
+        }
+
+        // the address (OWN_URL): the view, Relevant / All and the window, once the calendar is in its first place
+        // (urlReady). Written a moment after the last change, replacing the entry (no history step per scroll).
+        let urlReady = false, urlTimer = null;
+        function queueUrl() {
+            if (!OWN_URL || !urlReady) return;
+            clearTimeout(urlTimer);
+            urlTimer = setTimeout(writeUrl, 300);
+        }
+        function writeUrl() {
+            const w = head.clientWidth;
+            if (!w) return;
+            const next = new URLSearchParams(location.search);
+            for (const key of ["view", "events", "days", "start", "end"]) next.delete(key);
+            if (!showing) {
+                next.set("view", view);
+                if (RELEVANT[view]) next.set("events", onlyRelevant ? "relevant" : "all");
+            }
+            // today where Today puts it: only how many days, so the link keeps following today
+            if (!showing && Math.abs(head.scrollLeft - (x(today) - todayOffset())) <= 1) next.set("days", String(Math.round(w / px)));
+            else {
+                next.set("start", isoOf(Math.floor(visibleDay(0))));
+                next.set("end", isoOf(Math.floor(visibleDay(w) - 1e-6)));
+            }
+            const query = next.toString().replace(/%3A/gi, ":").replace(/%2C/gi, ",");   // show=project:12,pool:3 stays readable
+            if (query !== location.search.slice(1)) history.replaceState(history.state, "", `${location.pathname}?${query}${location.hash}`);
+        }
+
+        // the window the address asks for: days (today at its usual place) or start..end, zoomed to fit (when closer
+        // than the closest zoom, in the middle; when not all fit, from start). Returns whether it asked for one.
+        function applyUrlWindow() {
+            const w = head.clientWidth;
+            if (!w) return false;
+            const days = Number(params.get("days"));
+            if (Number.isInteger(days) && days > 0) {
+                px = clampPx(w / days);
+                render();
+                scrollToDay(today, todayOffset());
+                return true;
+            }
+            const iso = /^\d{4}-\d{2}-\d{2}$/;
+            if (!iso.test(params.get("start") || "") || !iso.test(params.get("end") || "")) return false;
+            const a = dayOf(params.get("start")), b = dayOf(params.get("end"));
+            if (!(a <= b)) return false;   // also an impossible date (NaN)
+            px = clampPx(w / (b - a + 1));
+            from = Math.min(from, mondayOf(Math.min(a, today)) - CHUNK);
+            to = Math.max(to, Math.max(Math.ceil(a + w / px), today) + CHUNK);
+            render();
+            const width = (b - a + 1) * px;
+            scrollToDay(a, width < w ? (w - width) / 2 : 0);
+            return true;
         }
 
         // dragging: the window moves the view; its edges zoom (the other edge's day stays put); a press beside the
@@ -832,9 +892,16 @@
         showLegend();
         render();
         if (showing) {
-            fill("show", from, to).then((loaded) => { render(); if (loaded) fit(); });
+            fill("show", from, to).then((loaded) => {
+                render();
+                if (loaded && !applyUrlWindow()) fit();
+                urlReady = true;
+                queueUrl();
+            });
         } else {
-            scrollToDay(today, todayOffset());
+            if (!applyUrlWindow()) scrollToDay(today, todayOffset());
+            urlReady = true;
+            queueUrl();
             ensureView("middle");
         }
     }

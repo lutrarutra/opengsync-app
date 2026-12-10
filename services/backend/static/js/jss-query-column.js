@@ -11,6 +11,11 @@
  *
  * Cells show the name only; where cells of the column show the same name for different ids, they add the id
  * ("name [id]"), and such text (e.g. copied from the table) is resolved to that id when pasted.
+ *
+ * `suggest: {column, rows: {key: {params, hint}}}` lists the options relevant to a row first: until something is
+ * typed, the editor requests `url` with the `params` of the row, found by the value of its cell in `column` (so it
+ * follows the row when the table is sorted). `hint` names them above the list. Typing searches all options, and
+ * so does opening when the row has no relevant options.
  */
 window.jssQueryColumn = (() => {
     const SEARCH_DELAY = 250;
@@ -21,13 +26,16 @@ window.jssQueryColumn = (() => {
     const labels = (options) => options.labels || (options.labels = {});
     const normalize = (text) => String(text).trim().toLowerCase();
 
-    const fetchPage = async (options, word, page, signal) => {
+    const fetchPage = async (options, word, page, signal, params = null) => {
         if (!options.url) {
             return { options: [], has_more: false };
         }
         const url = new URL(options.url, window.location.href);
         url.searchParams.set("word", word);
         url.searchParams.set("page", page);
+        for (const [key, value] of Object.entries(params || {})) {
+            url.searchParams.set(key, value);
+        }
         const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
         if (!response.ok) {
             throw new Error(`${response.status} ${response.statusText}`);
@@ -131,6 +139,16 @@ window.jssQueryColumn = (() => {
         return known ? state.items : [{ id: null, name: word, isNew: true }, ...state.items];
     };
 
+    // The relevant options of the row being edited (`suggest`), or null
+    const suggestionFor = (worksheet, y, options) => {
+        const suggest = options.suggest;
+        if (!suggest) {
+            return null;
+        }
+        const key = worksheet.options.data[y]?.[suggest.column];
+        return suggest.rows?.[String(key ?? "")] || null;
+    };
+
     const renderList = (state) => {
         // An exact match on a later page removes the create entry, keep the cursor on the same option
         const hadNew = state.entries[0]?.isNew;
@@ -160,6 +178,12 @@ window.jssQueryColumn = (() => {
             status.className = "jss_query_status";
             status.textContent = message;
             items.push(status);
+        }
+        if (state.params) {
+            const note = document.createElement("div");
+            note.className = "jss_query_suggested";
+            note.textContent = `${state.suggestion.hint || "Relevant options"} · type to search all`;
+            items.unshift(note);
         }
         state.list.replaceChildren(...items);
         place(state);
@@ -192,7 +216,9 @@ window.jssQueryColumn = (() => {
         if (state.controller) {
             state.controller.abort();
         }
-        Object.assign(state, { word, page: 0, items: [], entries: [], cursor: -1, hasMore: true, loading: false, error: false });
+        // The row's relevant options until something is typed
+        const params = !state.typed && state.suggestion ? state.suggestion.params : null;
+        Object.assign(state, { word, params, page: 0, items: [], entries: [], cursor: -1, hasMore: true, loading: false, error: false });
         state.list.scrollTop = 0;
         loadMore(state);
     };
@@ -205,8 +231,15 @@ window.jssQueryColumn = (() => {
         state.loading = true;
         renderList(state);
         try {
-            const result = await fetchPage(state.options, state.word, state.page, controller.signal);
+            const result = await fetchPage(state.options, state.word, state.page, controller.signal, state.params);
             if (controller !== state.controller) {
+                return;
+            }
+            // No relevant options: all of them instead
+            if (state.params && state.page === 0 && !result.options.length) {
+                state.loading = false;
+                state.suggestion = null;
+                search(state, state.word);
                 return;
             }
             state.items.push(...result.options);
@@ -243,7 +276,7 @@ window.jssQueryColumn = (() => {
         state.cursor = Math.min(Math.max(state.cursor + step, 0), state.entries.length - 1);
         renderList(state);
         // Scroll the list only, scrollIntoView would also scroll the spreadsheet and close the editor
-        const item = state.list.children[state.cursor];
+        const item = state.list.querySelector(`.jss_query_item[data-index="${state.cursor}"]`);
         if (item.offsetTop < state.list.scrollTop) {
             state.list.scrollTop = item.offsetTop;
         } else if (item.offsetTop + item.offsetHeight > state.list.scrollTop + state.list.clientHeight) {
@@ -298,7 +331,10 @@ window.jssQueryColumn = (() => {
             // jspreadsheet closes the editor by blurring the first child on Enter and Tab
             cell.append(input, list);
 
-            const state = { cell, input, list, worksheet, options, value, entries: [], typed: false, moved: false, selected: undefined };
+            const state = {
+                cell, input, list, worksheet, options, value, entries: [], typed: false, moved: false, selected: undefined,
+                suggestion: suggestionFor(worksheet, y, options),
+            };
             cell.jssQuery = state;
 
             input.addEventListener("input", () => {

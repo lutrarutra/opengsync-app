@@ -19,7 +19,7 @@ from opengsync_db.models.Base import Base
 
 from .create_units import (
     create_user, create_project, create_seq_request, create_sample, create_library,
-    create_pool, create_experiment, create_file, create_group, create_feature, create_index_kit
+    create_pool, create_experiment, create_file, create_group, create_feature, create_index_kit, create_protocol,
 )
 
 
@@ -43,7 +43,7 @@ HYBRID_COVERAGE: dict[type, list[str]] = {
     ],
     models.Library: [
         "num_samples", "num_features", "num_data_paths",
-        "is_multiplexed", "is_editable", "is_indexed", "is_pooled", "barcode_orientation",
+        "is_multiplexed", "is_editable", "is_indexed", "is_pooled", "barcode_orientation", "read_structure",
     ],
     models.Adapter: ["name"],
     models.Sample: ["num_libraries"],
@@ -481,6 +481,7 @@ def test_library_hybrid_properties(session: SyncSession):
         "is_indexed": False,
         "is_pooled": False,
         "barcode_orientation": None,
+        "read_structure": None,
     })
 
     project = create_project(session, user)
@@ -489,6 +490,9 @@ def test_library_hybrid_properties(session: SyncSession):
     feature = create_feature(session)
     actions.link_feature_library(session, feature.id, library.id)
     session.add(models.DataPath(path="test_path", library_id=library.id, type=DataPathType.CUSTOM))
+    protocol = create_protocol(session)
+    protocol.read_structure = "28T,10B,10B,90T"
+    library.protocol_id = protocol.id
 
     other = create_library(session, user, seq_request)
     other_sample = create_sample(session, user, project)
@@ -514,7 +518,11 @@ def test_library_hybrid_properties(session: SyncSession):
         "is_indexed": True,
         "is_pooled": False,
         "barcode_orientation": BarcodeOrientation.REVERSE_COMPLEMENT,
+        "read_structure": "28T,10B,10B,90T",  # the protocol's
     })
+
+    library.read_structure = "50T,8B,8B,50T"
+    assert_hybrids(session, library, models.Library, {"read_structure": "50T,8B,8B,50T"})  # its own
 
 
 def test_adapter_hybrid_properties(session: SyncSession):

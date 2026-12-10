@@ -163,7 +163,8 @@
             hx-on::before-request="plan_board_close_editors(this.getAttribute('hx-target').slice(1))">reads?</button>
         {% endif %}
         {% if card.cycles %}
-        {{ cycles_badge(card.cycles, class="plan-cycles", target=cycle_target) }}
+        {{ cycles_badge(card.cycles, card.cycles_title, class="plan-cycles", target=cycle_target) }}
+        {%- if card.cycles_from_pool %}<sup {% if card.cycles_incomplete %}class="text-warning" title="{{ card.cycles_incomplete }}"{% else %}title="{{ card.cycles_title }}"{% endif %}>pool{% if card.cycles_incomplete %}?{% endif %}</sup>{% endif %}
         {% elif locked %}
         <span class="plan-missing plan-cycles" title="Cycles are not set">cycles?</span>
         {% else %}

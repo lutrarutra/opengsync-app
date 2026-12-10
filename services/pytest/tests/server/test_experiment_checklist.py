@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from ..db.create_units import create_experiment, create_library, create_pool, create_seq_request, put_library_in_experiment
+from ..db.create_units import create_experiment, create_library, create_pool, create_protocol, create_seq_request, put_library_in_experiment
 from ._http import get, post_form, assert_htmx_redirect
 
 
@@ -153,3 +153,52 @@ def test_experiment_checklist_steps_need_insider(client: TestClient, session: Sy
 
     assert _barcode_step(client, experiment.id, "checklist-check", user_token).status_code in (401, 403)
     assert _logs(session, experiment.id) == []
+
+
+def test_checklist_read_structures(client: TestClient, session: SyncSession, user, insider_token: str):
+    """Checked iff every library has a read structure; reads longer than the run's cycles are flagged."""
+    experiment = create_experiment(session, user, C.ExperimentWorkFlow.NOVASEQ_6K_S4_STD)
+    experiment.r1_cycles, experiment.i1_cycles, experiment.i2_cycles, experiment.r2_cycles = 101, 10, 10, 101
+    seq_request = create_seq_request(session, user)
+    fits, too_long = create_library(session, user, seq_request), create_library(session, user, seq_request)
+    for library in (fits, too_long):
+        put_library_in_experiment(session, library, experiment)
+    session.commit()
+
+    def checklist() -> dict:
+        session.expire_all()
+        return session.get_one(Q.experiment.select(id=experiment.id)).get_checklist()
+
+    def html() -> str:
+        response = get(client, f"/htmx/experiments/{experiment.id}/checklist", insider_token, htmx=True)
+        assert response.status_code == 200
+        return response.text
+
+    assert checklist()["read_structures_set"] is False
+    assert "⚠️ Check Protocols and Read Structures" in html()
+
+    # The protocol's read structure counts
+    protocol = create_protocol(session)
+    protocol.read_structure = "5M2S94T,10B,10B,5M2S94T"
+    fits = session.get_one(Q.library.select(id=fits.id))
+    fits.protocol_id = protocol.id
+    session.commit()
+    assert checklist()["read_structures_set"] is False
+
+    too_long = session.get_one(Q.library.select(id=too_long.id))
+    too_long.read_structure = "151T,8B,8B,151T"
+    session.commit()
+
+    result = checklist()
+    assert result["read_structures_set"] is True
+    assert result["read_structure_warnings"] == {too_long.id: ["R1: 151 cycles, run has 101.", "R2: 151 cycles, run has 101."]}
+    assert result["read_structure_cycles"][fits.id] == {"r1": 101, "i1": 10, "i2": 10, "r2": 101}
+    page = html()
+    assert "✅ Check Protocols and Read Structures" in page
+    assert "1 library exceeds the run&#39;s cycles" in page or "1 library exceeds the run's cycles" in page
+    assert "R1: 151 cycles, run has 101." in page
+
+    # A shorter read is fine
+    too_long.read_structure = "51T,8B,8B,51T"
+    session.commit()
+    assert checklist()["read_structure_warnings"] == {}

@@ -147,6 +147,7 @@ def render_lab_prep_checklist(
         Q.lab_prep.select(id=lab_prep_id).options(
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.sample_links),
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.indices),
+            orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.protocol),
         )
     )
     checklist = lab_prep.get_checklist()

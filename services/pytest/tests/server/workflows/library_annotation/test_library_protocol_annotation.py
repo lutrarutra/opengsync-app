@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from opengsync_db import SyncSession, queries as Q, categories as C
 
 from ....db.create_units import create_protocol, create_seq_request
+from .._spreadsheet import query_suggestions
 from ._workflow import (
     AnnotationWorkflow, BARCODE_COLUMNS, HUMAN, libraries_by_name, pool_mapping, spreadsheet, spreadsheet_records,
 )
@@ -78,6 +79,19 @@ def test_step_lists_the_libraries_without_protocols(client, session: SyncSession
     shown = _shown_protocols(wf.last_response)
     assert list(shown) == libs
     assert all(protocol in (None, "") for protocol in shown.values())
+
+
+def test_protocols_of_the_service_type_are_suggested(client, session: SyncSession, user, user_token):
+    """Until something is typed, the protocol editor lists the protocols of the request's service type."""
+    wf, _, libs = _pooled_at_protocols(client, session, user, user_token)
+
+    suggest = query_suggestions(wf.last_response, "Protocol")
+
+    assert suggest is not None
+    column, rows = suggest
+    assert column == 0  # the Library column
+    expected = {"params": {"service_type_in": f"[{C.ServiceType.BULK_RNA_SEQ.id}]"}, "hint": f"{C.ServiceType.BULK_RNA_SEQ.label} protocols"}
+    assert rows == {lib: expected for lib in libs}
 
 
 def test_protocols_are_saved_and_optional(client, session: SyncSession, user, user_token):

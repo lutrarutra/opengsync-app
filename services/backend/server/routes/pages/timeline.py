@@ -29,7 +29,10 @@ def timeline_page(
 ):
     """A calendar of events from what the database records, in one of its views (pools, samples, preps, projects).
     It loads each view from timeline_data when picked, and more weeks as it scrolls. With show, only those records
-    (from timeline_show), zoomed to fit their events."""
+    (from timeline_show), zoomed to fit their events.
+    The page keeps its address in step with what it shows (static/js/timeline.js reads and writes these, the server
+    only view): view, events (relevant or all), and the time window as days (that many, today at its usual place) or
+    start and end (ISO dates, both included), e.g. ?view=projects&events=all&start=2026-09-01&end=2026-12-31."""
     return responses.html_response(
         template="timeline_page.html", title="Timeline", today=dt.date.today(), event_types=tl.EVENT_TYPES, views=tl.VIEWS,
         show=show or None, view=view if view in tl.VIEWS else None, search_kinds=[SEARCH_KINDS[key] for key in SEARCH_KINDS if key in SEARCHABLE],

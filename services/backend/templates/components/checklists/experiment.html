@@ -5,6 +5,7 @@
 {% from "components/legends.jinja2" import index_badge_legend %}
 {% from "components/library_index_cell.jinja2" import library_index_cell with context %}
 {% from "components/tooltip.jinja2" import tooltip as tooltip_func %}
+{% from "components/read_structure_cell.jinja2" import read_structure_cell %}
 
 {% set not_editable_tooltip = "Only admins can edit experiments once sequencing has started." %}
 {% set no_pools_tooltip = "Add pools to the experiment first." %}
@@ -159,6 +160,60 @@
                 {% endif %}
                 {% if indices_validated is not none and not indices_validated %}
                 <i>This step is checked automatically once all indices are validated or from a kit.</i>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#sops-accordiod-collapse-read-structures" aria-expanded="false" aria-controls="sops-accordiod-collapse-read-structures">
+                <b>{% if read_structures_set is none %}❗{% elif read_structures_set %}✅{% else %}⚠️{% endif %} Check Protocols and Read Structures</b>
+                {% if read_structure_warnings %}
+                <span class="text-warning ms-2">⚠️ {{ read_structure_warnings | length }} {{ "library exceeds" if read_structure_warnings | length == 1 else "libraries exceed" }} the run's cycles</span>
+                {% endif %}
+            </button>
+        </h2>
+        <div id="sops-accordiod-collapse-read-structures" class="accordion-collapse collapse collapsed" data-bs-parent="#sops-accordion">
+            <div class="accordion-body">
+                <b>What to look for?</b>:
+                <ul>
+                    <li>Every library in the experiment must have a read structure: its protocol's, or its own if the protocol is unknown or has none.</li>
+                    <li>A library's reads (cycles summed per read: R1, I1, I2, R2) should not be longer than the run's cycles ({{ experiment.read_config }}). Reads with an index (B) and no template (T) segment are I1 and I2, the others R1 and R2.</li>
+                    <li>Read structures are set in the lab prep's 'Select Library Protocols' step or in the request's review.</li>
+                </ul>
+                {% if libraries %}
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <th scope="col" class="col-3">Library</th>
+                            <th scope="col" class="col-3">Protocol</th>
+                            <th scope="col" class="col-3">Read Structure</th>
+                            <th scope="col" class="col-3">Cycles (R1-I1-I2-R2)</th>
+                        </thead>
+                        <tbody>
+                            {% for library in libraries %}
+                            {% set cycles = read_structure_cycles.get(library.id) %}
+                            {% set warnings = read_structure_warnings.get(library.id, []) %}
+                            <tr>
+                                <th scope="row"><a href="{{ url_for('library_page', library_id=library.id, from='experiment@' + experiment.id | string) }}" target="_blank">{{ library.name }}</a></th>
+                                <td>{% if library.protocol %}{{ library.protocol.name }}{% else %}<span class="text-muted">Unknown</span>{% endif %}</td>
+                                <td>{{ read_structure_cell(library) }}</td>
+                                <td>
+                                    {% if cycles %}
+                                    {% for read in ["r1", "i1", "i2", "r2"] %}{% set run_cycles = experiment[read ~ "_cycles"] %}<span {% if run_cycles is not none and cycles.get(read, 0) > run_cycles %}class="text-warning fw-bold"{% endif %}>{{ cycles.get(read, 0) }}</span>{% if not loop.last %}-{% endif %}{% endfor %}
+                                    {% endif %}
+                                    {% for warning in warnings %}
+                                    <div class="text-warning small">⚠️ {{ warning }}</div>
+                                    {% endfor %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+                {% if read_structures_set is not none and not read_structures_set %}
+                <i>This step is checked automatically once all libraries have a read structure.</i>
                 {% endif %}
             </div>
         </div>

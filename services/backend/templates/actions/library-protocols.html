@@ -1,0 +1,27 @@
+{% from "components/legends.jinja2" import spreadsheet_error_legend with context %}
+
+<div class="modal-content" id="library-protocols-container">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Library Protocols</h1>
+        <button type="button" class="btn-close modal-close-btn-confirm" aria-label="Close" onclick=confirm_close_modal("#fullscreen-modal")></button>
+    </div>
+    <div class="modal-body">
+        <p class="input-help">
+            Leave <b>Protocol</b> empty if it is unknown. <b>Read Structure</b> overrides the protocol's read structure;
+            leave it empty to use the protocol's. It is required when the protocol is unknown or has no read structure.
+            Format: one entry per read, separated by ',', each a series of &lt;length&gt;&lt;type&gt; segments with type
+            <b>T</b> (template), <b>B</b> (index), <b>M</b> (UMI) or <b>S</b> (skip), e.g. <span class="code-highlight">151T,8B12M,8B,151T</span>.
+        </p>
+        {{ form.spreadsheet.render(submit_btn_id="submit-library-protocols-btn", target_element_id="library-protocols-container") }}
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id">
+        </div>
+        <div class="footer-info">
+            {{ spreadsheet_error_legend() }}
+        </div>
+        <div class="footer-controls">
+            <button class="btn btn-success submit-form-btn" type="button" id="submit-library-protocols-btn">Save</button>
+        </div>
+    </div>
+</div>

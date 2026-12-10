@@ -13,8 +13,10 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from ..db.create_units import create_experiment, create_pool, create_seq_request, create_sequencer
+from ..db.create_units import create_experiment, create_library, create_pool, create_protocol, create_seq_request, create_sequencer
 from ._http import assert_flash, assert_htmx_redirect, delete, get, post_form
+
+from server.core import plan_board
 
 BOARD = "/htmx/plan_board"
 CREATE_EXPERIMENT = "/htmx/experiments/create"
@@ -491,3 +493,93 @@ def test_experiment_past_draft_takes_no_more_notes(client: TestClient, session: 
 
     assert response.status_code == 400
     assert _reload(session, card).entries == []
+
+
+# ── cycles from the libraries' read structures ───────────────────────────────
+
+def _with_libraries(session: SyncSession, pool: models.Pool, *read_structures: str | None) -> None:
+    """Libraries in the pool with these read structures (their own; None: no read structure)."""
+    for read_structure in read_structures:
+        library = create_library(session, pool.owner, pool.seq_request)
+        library.pool_id = pool.id
+        library.read_structure = read_structure
+        session.save(library, flush=True)
+
+
+def _board_card(session: SyncSession, pool: models.Pool) -> plan_board.Card:
+    session.expire_all()
+    board = plan_board.load(session)
+    cards = board.cards + board.pool_cards + [c for ct in board.containers for c in ct.cards]
+    return next(c for c in cards if c.design.pool_id == pool.id)
+
+
+def test_pool_card_cycles_are_the_most_its_libraries_need(session: SyncSession, insider):
+    pool = _pool(session, insider)
+    _with_libraries(session, pool, "51T,8B,8B,51T", "6M4S91T,12B,12B,101S")
+    # the protocol's read structure counts too
+    protocol = create_protocol(session)
+    protocol.read_structure = "28T,10B,10B,90T"
+    library = create_library(session, insider, pool.seq_request)
+    library.pool_id, library.protocol_id = pool.id, protocol.id
+    _commit(session)
+
+    card = _board_card(session, pool)
+
+    assert card.cycles_from_pool
+    assert card.cycles == "101-12-12-101"
+    assert card.cycles_incomplete is None
+
+
+def test_pool_cycles_win_over_the_cards_once_every_library_has_a_read_structure(session: SyncSession, insider):
+    pool = _pool(session, insider)
+    _with_libraries(session, pool, "51T,8B,8B,51T", None)
+    design = _card(session, pool=pool)
+    design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2 = 151, 8, 8, 151
+    _commit(session)
+
+    # one library has no read structure: the card's cycles stay
+    card = _board_card(session, pool)
+    assert not card.cycles_from_pool
+    assert card.cycles == "151-8-8-151"
+
+    library = session.scalars(sa.select(models.Library).where(models.Library.pool_id == pool.id, models.Library._read_structure.is_(None))).one()
+    library.read_structure = "101T,8B,8B,101T"
+    _commit(session)
+
+    card = _board_card(session, pool)
+    assert card.cycles_from_pool
+    assert card.cycles == "101-8-8-101"
+
+
+def test_partial_pool_cycles_are_shown_when_the_card_has_none(session: SyncSession, insider):
+    pool = _pool(session, insider)
+    _with_libraries(session, pool, "51T,8B,8B,51T", None, "R1:not a read structure")
+    _commit(session)
+
+    card = _board_card(session, pool)
+
+    assert card.cycles_from_pool
+    assert card.cycles == "51-8-8-51"
+    assert card.cycles_incomplete == "2 of 3 libraries have no read structure: the pool may need more cycles"
+
+
+def test_flow_cell_needs_and_create_form_use_the_pool_cycles(client: TestClient, session: SyncSession, insider, insider_token: str):
+    plan = _plan(session, SEPARATE, name="Tuesday S4")
+    pool = _pool(session, insider)
+    _with_libraries(session, pool, "151T,10B,10B,151T")
+    _card(session, plan, pool=pool)
+    design = _card(session, plan, name="design pool")
+    design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2 = 51, 8, 8, 201
+    _commit(session)
+
+    container = next(c for c in plan_board.load(session).containers if c.plan is not None and c.plan.id == plan.id)
+    assert container.cycles == "151-10-10-201"
+    assert container.cycle_target == [151, 10, 10, 201]
+
+    response = get(client, CREATE_EXPERIMENT, insider_token, htmx=True)
+    assert response.status_code == 200, response.text
+    assert 'data-cycles="151,10,10,201"' in response.text
+
+    response = get(client, f"{BOARD}/board", insider_token, htmx=True)
+    assert response.status_code == 200, response.text
+    assert "from their read structures" in response.text

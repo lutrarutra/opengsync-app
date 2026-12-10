@@ -1,0 +1,10 @@
+{# A library's read structure: its own (override) or its protocol's #}
+{% macro read_structure_cell(library) %}
+{%- set read_structure = library.read_structure -%}
+{%- if read_structure is none -%}
+<span class="text-danger">Not Set</span>
+{%- else -%}
+<span class="code-highlight">{{ read_structure }}</span>
+{%- if library._read_structure is not none %} <span class="text-muted">(library)</span>{% else %} <span class="text-muted">(protocol)</span>{% endif -%}
+{%- endif -%}
+{% endmacro %}

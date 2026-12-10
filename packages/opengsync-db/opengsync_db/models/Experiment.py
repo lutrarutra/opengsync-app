@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .. import localize
 from ..categories import ExperimentStatus, FlowCellType, ExperimentWorkFlow, LibraryType, MediaFileType, SeqRequestStatus, BarcodeOrientation
 from ..core.EnumColumn import EnumColumn
+from ..core import read_structures
 from .Base import Base
 from . import links
 
@@ -96,7 +97,9 @@ class Experiment(Base):
 
         from .Library import Library
         libraries = session.execute(
-            Q.library.select(experiment_id=self.id).options(orm.selectinload(Library.indices)).order_by(Library.id)
+            Q.library.select(experiment_id=self.id).options(
+                orm.selectinload(Library.indices), orm.selectinload(Library.protocol),
+            ).order_by(Library.id)
         ).scalars().all()
         unindexed_libraries = [library for library in libraries if not library.indices]
         libraries_indexed = len(unindexed_libraries) == 0 if libraries else None
@@ -104,6 +107,26 @@ class Experiment(Base):
             index.orientation == BarcodeOrientation.FORWARD or index.is_kit_index()
             for library in libraries for index in library.indices
         ) if libraries else None
+
+        # Every library needs a read structure (its own or its protocol's); reads longer than the run's cycles are flagged
+        libraries_without_read_structure = [library for library in libraries if library.read_structure is None]
+        read_structures_set = len(libraries_without_read_structure) == 0 if libraries else None
+        read_structure_cycles: dict[int, dict[str, int] | None] = {}
+        read_structure_warnings: dict[int, list[str]] = {}
+        for library in libraries:
+            if library.read_structure is None:
+                continue
+            cycles = read_structures.cycles_per_read(library.read_structure)
+            read_structure_cycles[library.id] = cycles
+            if cycles is None:
+                read_structure_warnings[library.id] = ["Read structure cannot be mapped to R1, I1, I2 and R2."]
+                continue
+            for read in read_structures.SEQUENCING_READS:
+                run_cycles = getattr(self, f"{read}_cycles")
+                if run_cycles is not None and cycles.get(read, 0) > run_cycles:
+                    read_structure_warnings.setdefault(library.id, []).append(
+                        f"{read.upper()}: {cycles[read]} cycles, run has {run_cycles}."
+                    )
 
         reads_assigned = True if pools_added else None
         missing_pool_reads = set()
@@ -182,6 +205,10 @@ class Experiment(Base):
             "libraries_indexed": libraries_indexed,
             "unindexed_libraries": unindexed_libraries,
             "indices_validated": indices_validated,
+            "read_structures_set": read_structures_set,
+            "libraries_without_read_structure": libraries_without_read_structure,
+            "read_structure_cycles": read_structure_cycles,
+            "read_structure_warnings": read_structure_warnings,
             "reads_assigned": reads_assigned,
             "barcode_clashes_checked": barcode_clashes_checked,
             "missing_pool_reads": missing_pool_reads,

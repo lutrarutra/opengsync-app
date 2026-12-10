@@ -557,6 +557,8 @@ def check_seq_request_review_step(
         raise exc.BadRequestException("Index orientations are checked automatically once all indices are validated or from a kit.")
     if step == "check_barcodes":
         raise exc.BadRequestException("Barcodes are checked automatically once all indices are in forward orientation or from a kit.")
+    if step == "check_protocols":
+        raise exc.BadRequestException("Protocols are checked automatically once every library has a protocol with a read structure or its own read structure.")
     if step not in models.SeqRequest.MANUAL_REVIEW_STEPS:
         raise exc.BadRequestException(f"Unknown review step '{step}'.")
 
@@ -583,6 +585,8 @@ def uncheck_seq_request_review_step(
 
     if step == "check_barcodes":
         raise exc.BadRequestException("Barcodes are checked automatically once all indices are in forward orientation or from a kit.")
+    if step == "check_protocols":
+        raise exc.BadRequestException("Protocols are checked automatically once every library has a protocol with a read structure or its own read structure.")
     if step != "index_check" and step not in models.SeqRequest.MANUAL_REVIEW_STEPS:
         raise exc.BadRequestException(f"Unknown review step '{step}'.")
 

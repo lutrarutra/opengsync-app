@@ -5,6 +5,7 @@
 {% from "components/metadata_group.jinja2" import metadata_group, metadata_group_textarea, metadata_group_link, metadata_group_email_link %}
 {% from "components/library_index_cell.jinja2" import library_index_cell with context %}
 {% from "components/checklists/history.jinja2" import checklist_history_button, checklist_last_change %}
+{% from "components/read_structure_cell.jinja2" import read_structure_cell %}
 
 
 <div class="accordion p-1" id="request-review-accordion">
@@ -471,6 +472,59 @@
                 {{ checklist_history_button("request-review-check_libraries", review_history.get("check_libraries", [])) }}
             </div>
         </div>
+    </div>
+    {% set protocols_not_relevant = seq_request.submission_type not in [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES] %}
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" {% if protocols_not_relevant %}disabled{% endif %} type="button" data-bs-toggle="collapse" data-bs-target="#request-review-accordion-check_protocols" aria-expanded="false" aria-controls="request-review-accordion-check_protocols">
+                {% if protocols_not_relevant %}
+                <b>🚫 Check Library Protocols</b>
+                {% else %}
+                <b>{% if check_protocols %}✅{% else %}⚠️{% endif %} Check Library Protocols</b> {{ checklist_last_change(review_history.get("check_protocols", []), check_protocols) }}
+                {% endif %}
+            </button>
+        </h2>
+        {% if not protocols_not_relevant %}
+        <div id="request-review-accordion-check_protocols" class="accordion-collapse collapse collapsed" data-bs-parent="#request-review-accordion">
+            <div class="accordion-body">
+                <b>What to look for?</b>:
+                <ul>
+                    <li>Check that each library has the protocol it was prepared with.</li>
+                    <li>Libraries with an unknown protocol, or a protocol without a read structure, need their own read structure.</li>
+                    <li>A library's own read structure overrides its protocol's.</li>
+                </ul>
+                <hr>
+                <p>
+                    Edit library protocols and read structures:
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#fullscreen-modal"
+                    hx-get="{{ url_for('LibraryProtocolReviewAction.Begin', seq_request_id=seq_request.id) }}"
+                    hx-target="#fullscreen-modal-content" hx-swap="innerHTML">Begin</button>
+                </p>
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <th scope="col" class="col-3">Library</th>
+                            <th scope="col" class="col-5">Protocol</th>
+                            <th scope="col" class="col-4">Read Structure</th>
+                        </thead>
+                        <tbody>
+                            {% for library in seq_request.libraries %}
+                            <tr>
+                                <th scope="row"><a href="{{ url_for('library_page', library_id=library.id, from='seq_request@' + seq_request.id | string) }}" target="_blank">{{ library.name }}</a></th>
+                                <td>{% if library.protocol %}{{ library.protocol.name }}{% else %}<span class="text-muted">Unknown</span>{% endif %}</td>
+                                <td>{{ read_structure_cell(library) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% if not check_protocols %}
+                <i>This step is checked automatically once every library has a read structure.</i>
+                {% endif %}
+                {{ checklist_history_button("request-review-check_protocols", review_history.get("check_protocols", [])) }}
+            </div>
+        </div>
+        {% endif %}
     </div>
     <div class="accordion-item">
         <h2 class="accordion-header">

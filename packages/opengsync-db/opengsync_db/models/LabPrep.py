@@ -141,6 +141,11 @@ class LabPrep(Base):
             library.protocol_id is not None for library in active_libraries
         ) if (libraries_added and samples_muxed) else None
 
+        libraries_read_structure_missing = [
+            library.name for library in active_libraries if library.read_structure is None
+        ]
+        read_structures_set = not libraries_read_structure_missing if libraries_added else None
+
         library_fragment_sizes_measured = all(
             library.avg_fragment_size is not None for library in active_libraries
         ) if libraries_added else None
@@ -174,6 +179,8 @@ class LabPrep(Base):
             "flex_mux_libraries_annotations_missing": flex_mux_libraries_annotations_missing,
             "on_chip_mux_libraries_annotations_missing": on_chip_mux_libraries_annotations_missing,
             "protocols_selected": protocols_selected,
+            "read_structures_set": read_structures_set,
+            "libraries_read_structure_missing": libraries_read_structure_missing,
             "lab_prep_completed": lab_prep_completed,
         }
     
