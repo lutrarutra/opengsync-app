@@ -17,18 +17,22 @@
     --tl-submitted: var(--color-gray-600);
     --tl-accepted: var(--color-cemm-secondary);
     --tl-received: #7b5ea7;
-    --tl-prep: var(--color-cemm-green);
+    --tl-samples-stored: #4e3a78; /* the request's samples stored: a darker received purple */
+    --tl-libraries-pooled: var(--color-cemm-blue-dark); /* after prep (CEMM blue): the libraries pooled */
+    --tl-prep-completed: var(--color-cemm-blue-darker); /* the prep's ends: started in its blue, completed darker */
+    --tl-prep: var(--color-cemm-blue); /* library prep, and the prepared meters by the names */
     --tl-pool-stored: var(--color-cemm-green-dark);
-    --tl-sequencing: var(--color-gray-800);
+    --tl-sequencing: var(--color-cemm-green);
     --tl-project-created: #6c8aa6;
-    --tl-project-sequenced: var(--color-cemm-blue-dark);
+    --tl-project-sequenced: var(--color-cemm-green-dark); /* goes with sequencing */
     --tl-released: #c2185b;
     --tl-board: #a0785a; /* put on the planning board */
     --tl-comment: #5f6b7a; /* comments: slate, quieter than the steps */
     --tl-file: #b8860b; /* files uploaded: ochre */
     --tl-measured: #20a39e; /* QC values entered: the QC teal */
+    --tl-qc-completed: #14706c; /* a QC-only request finished by its QC prep: a darker QC teal */
     --tl-checked: #2b8a3e; /* checklist steps: green */
-    --tl-active: #5b6ee1; /* open stretches: indigo, apart from prep green, received purple and the blues */
+    --tl-active: #5b6ee1; /* open stretches: indigo, apart from prep blue, received purple and sequencing green */
 
     display: flex;
     flex-direction: column;
@@ -369,6 +373,21 @@
     }
 }
 
+/* in place of the dropdown in a dashboard panel (one view): its name and active rows */
+.tlc-view-name {
+    flex: none;
+    color: var(--color-gray-800);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* a timeline in a dashboard panel (dashboard-insider.html): as tall as the panel, a narrower label column, no
+   legend (relevant events only; their hover cards say what they are) */
+.timeline-page.tl-embedded {
+    --tl-label-width: 220px;
+    height: 100%;
+}
+
 /* in place of the dropdown when showing chosen records (?show=…): what is shown, and ✕ back to the views */
 .tlc-show {
     display: inline-flex;
@@ -443,6 +462,17 @@
 
 .timeline-legend > span[hidden] {
     display: none;
+}
+
+/* Relevant / All: first in the legend, set off from the event types */
+.tl-legend-filter {
+    padding-right: 10px;
+    border-right: 1px solid var(--color-gray-300);
+
+    .tlc-btn[aria-pressed="true"] {
+        background-color: color-mix(in srgb, var(--tl-active) 25%, white);
+        color: var(--color-gray-900);
+    }
 }
 
 .timeline-page > .timeline-legend {
@@ -641,6 +671,10 @@
     &.submitted { --ev: var(--tl-submitted); }
     &.accepted { --ev: var(--tl-accepted); }
     &.received { --ev: var(--tl-received); }
+    &.samples_stored { --ev: var(--tl-samples-stored); }
+    &.libraries_pooled { --ev: var(--tl-libraries-pooled); }
+    &.prep_started { --ev: var(--tl-prep); }
+    &.prep_completed { --ev: var(--tl-prep-completed); }
     &.prep { --ev: var(--tl-prep); }
     &.pool_stored { --ev: var(--tl-pool-stored); }
     &.ready { --ev: var(--tl-accent); }
@@ -651,6 +685,7 @@
     &.finished { --ev: var(--color-cemm-yellow-dark); }
     &.project_created { --ev: var(--tl-project-created); }
     &.project_sequenced { --ev: var(--tl-project-sequenced); }
+    &.qc_completed { --ev: var(--tl-qc-completed); }
     &.released { --ev: var(--tl-released); }
     &.board { --ev: var(--tl-board); }
     &.comment { --ev: var(--tl-comment); }
@@ -845,7 +880,7 @@
     }
 
     &.done {
-        color: var(--color-cemm-green-dark);
+        color: var(--color-cemm-blue-darker);
     }
 }
 
@@ -860,7 +895,7 @@
     i {
         display: block;
         height: 100%;
-        background-color: var(--color-cemm-green);
+        background-color: var(--tl-prep);
     }
 }
 
@@ -908,6 +943,10 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    > .tl-assignees {
+        flex: none;
     }
 
     > .tl-prep {
@@ -967,6 +1006,10 @@
     &.submitted { --hc-accent: var(--tl-submitted); }
     &.accepted { --hc-accent: var(--tl-accepted); }
     &.received { --hc-accent: var(--tl-received); }
+    &.samples_stored { --hc-accent: var(--tl-samples-stored); }
+    &.libraries_pooled { --hc-accent: var(--tl-libraries-pooled); }
+    &.prep_started { --hc-accent: var(--tl-prep); }
+    &.prep_completed { --hc-accent: var(--tl-prep-completed); }
     &.prep { --hc-accent: var(--tl-prep); }
     &.pool_stored { --hc-accent: var(--tl-pool-stored); }
     &.sequencing { --hc-accent: var(--tl-sequencing); }
@@ -976,6 +1019,7 @@
     &.finished { --hc-accent: var(--color-cemm-yellow-dark); }
     &.project_created { --hc-accent: var(--tl-project-created); }
     &.project_sequenced { --hc-accent: var(--tl-project-sequenced); }
+    &.qc_completed { --hc-accent: var(--tl-qc-completed); }
     &.released { --hc-accent: var(--tl-released); }
     &.board { --hc-accent: var(--tl-board); }
     &.comment { --hc-accent: var(--tl-comment); }
@@ -1342,4 +1386,69 @@
 .tls-show {
     flex: none;
     min-width: 64px;
+}
+
+/* a project's assignees by its name (the dashboard's badges, smaller to fit the line) */
+.tl-assignees {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+
+    .tlc-label & .assignee-badge {
+        width: 18px;
+        height: 18px;
+        font-size: 8.5px !important;
+        letter-spacing: 0;
+
+        > .bi {
+            font-size: 10px;
+        }
+    }
+}
+
+/* a row's name card (projects): wider, for its many details */
+.hover-card:has(.hc-row) {
+    width: 360px;
+}
+
+.hc-row .hc-title {
+    overflow-wrap: anywhere;
+}
+
+/* a row's identifier (projects), as on the dashboard: the link part, the title after it quieter */
+.tl-ident {
+    font-weight: 600;
+    color: var(--color-cemm-secondary-dark);
+}
+
+.tl-name-rest {
+    color: var(--color-gray-700);
+}
+
+/* a row card's library type pills (the library tables' .lt-chip), wrapping */
+.hc-details > dd.hc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+
+    .lt-chip {
+        font-size: 11px;
+    }
+}
+
+/* status pills (the tables' .status-badge): smaller in a row's details line, to keep its height */
+.tlc-label small .status-badge {
+    padding: 0 6px 0 4px;
+    gap: 3px;
+    font-size: 10px;
+    line-height: 1.35;
+
+    .status-badge-icon {
+        font-size: 9px;
+    }
+}
+
+.hc-row .status-badge {
+    flex: none;
+    font-size: 11px;
 }

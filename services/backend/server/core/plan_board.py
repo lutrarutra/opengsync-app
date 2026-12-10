@@ -7,8 +7,8 @@ whose card holds nothing yet has no pool design row, one is written with the fir
 (FlowCellDesign.experiment_id) and shows the experiment's real pools next to what is still to come.
 
 The board writes pool designs and flow cell designs. It changes real records only through the platform's
-own actions and rules: a LIMS pool dropped on a Draft experiment is linked as "Select pools" would, and
-an experiment is created with the Create Experiment form.
+own actions and rules: an experiment is created with the Create Experiment form, and is then changed on its
+own page (locked on the board).
 """
 from __future__ import annotations
 
@@ -59,11 +59,15 @@ def is_manual(design: models.PoolDesign) -> bool:
 
 
 def locked_reason(design: models.PoolDesign) -> str | None:
-    """Why a card cannot be dragged: its pool is really on an experiment (changed on the experiment page)."""
+    """Why a card is locked (not dragged, only notes and to-dos change): it is on an experiment, which is changed
+    on the experiment page."""
     pool = design.pool
     if pool is not None and pool.experiment_id is not None:
         name = pool.experiment.name if pool.experiment is not None else pool.experiment_id
-        return f"Pool {pool.name} is on experiment {name}: remove it there to plan it elsewhere"
+        return f"Pool {pool.name} is on experiment {name}: change it on the experiment page"
+    plan = design.flow_cell_design
+    if plan is not None and plan.experiment is not None:
+        return f"{plan.experiment.name} is an experiment: change it on the experiment page"
     return None
 
 
@@ -77,6 +81,127 @@ def pool_card_design(pool: models.Pool) -> models.PoolDesign:
     # set without the relationship's events, so the unsaved card is not added to the session through the pool
     orm.attributes.set_committed_value(design, "pool", pool)
     return design
+
+
+@dataclass
+class Link:
+    """Linking a card to a LIMS pool: whether it can be done, and what changes. When the pool has a card of its
+    own (other), the two are merged into the linked card: its own values win, the pool card's fill in what it
+    has not set, the pool card's notes and to-dos join it, and the pool card is deleted."""
+    design: models.PoolDesign
+    pool: models.Pool
+    other: models.PoolDesign | None = None
+    refusal: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    """Where the card and the pool (or the pool's card) disagree: the card's value is kept."""
+    taken: list[str] = field(default_factory=list)
+    """What the card takes from the pool's card, which it had not set."""
+
+    @property
+    def num_entries(self) -> int:
+        return len(self.other.entries) if self.other is not None else 0
+
+
+def _merged_values(design: models.PoolDesign) -> list[tuple[str, Any, str | None]]:
+    """A card's values that are merged one by one: (label, value, as shown)."""
+    cycles = cycles_text(design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2)
+    m_reads = reads(design.num_m_requested_reads)
+    return [
+        ("Reads", m_reads, f"{m_reads:g} M" if m_reads is not None else None),
+        ("Cycles", cycles, cycles),
+        ("Library type", design.library_type, design.library_type.abbreviation if design.library_type is not None else None),
+        ("Samples", design.num_samples, str(design.num_samples) if design.num_samples is not None else None),
+        ("Expected", design.expected_date, design.expected_date.isoformat() if design.expected_date is not None else None),
+        ("On hold", design.hold_reason, design.hold_reason),
+    ]
+
+
+def plan_link(session: orm.Session, design: models.PoolDesign, pool: models.Pool, relink: bool = False) -> Link:
+    """What linking the card to the pool would do. relink: the card may already stand for another pool (the
+    link editor), not only a design pool. Writes nothing."""
+    link = Link(design=design, pool=pool)
+    if (reason := locked_reason(design)) is not None:
+        link.refusal = reason
+        return link
+    if design.pool_id == pool.id:
+        link.refusal = f"Card {design.name} already stands for pool {pool.name}"
+        return link
+    if design.pool_id is not None and not relink:
+        link.refusal = f"Card {design.name} already stands for a LIMS pool"
+        return link
+    if pool.experiment_id is not None or pool.status not in PLACEABLE_POOL_STATUSES:
+        link.refusal = f"Pool {pool.name} cannot be planned any more ({pool.status.label})"
+        return link
+    link.other = session.scalars(sa.select(models.PoolDesign).where(
+        models.PoolDesign.pool_id == pool.id, models.PoolDesign.id.is_distinct_from(design.id),
+    )).first()
+    if link.other is not None and (reason := locked_reason(link.other)) is not None:
+        link.refusal = reason
+        return link
+
+    if design.name != pool.name:
+        link.warnings.append(f"Names differ: the card is called {design.name}, it takes the pool's name {pool.name}")
+    card_reads, pool_reads = reads(design.num_m_requested_reads), reads(pool.num_m_reads_requested)
+    if card_reads is not None and pool_reads is not None and abs(card_reads - pool_reads) > 1e-6:
+        link.warnings.append(f"Reads differ: {card_reads:g} M planned on the card, {pool_reads:g} M requested for the pool; the pool's count is shown from now on")
+    if design.library_type is not None and pool.libraries and design.library_type not in {lib.type for lib in pool.libraries}:
+        link.warnings.append(f"Library type differs: the card expects {design.library_type.abbreviation}, the pool has none of that type")
+
+    other = link.other
+    if other is None:
+        return link
+    for (label, mine, mine_text), (_, theirs, theirs_text) in zip(_merged_values(design), _merged_values(other)):
+        if theirs is None or (label == "Reads" and pool_reads is not None):
+            continue  # the pool's own reads are shown once linked, warned about above
+        if mine is None:
+            link.taken.append(f"{label}: {theirs_text}")
+        elif mine != theirs:
+            link.warnings.append(f"{label}: {mine_text} on the card, {theirs_text} on the pool's card; the card's is kept")
+    mine_plan, their_plan = design.flow_cell_design, other.flow_cell_design
+    if their_plan is not None:
+        if mine_plan is None:
+            link.taken.append(f"Flow cell: {their_plan.name}" + (f", lanes {', '.join(map(str, other.lanes))}" if other.lanes else ""))
+        elif mine_plan.id != their_plan.id:
+            link.warnings.append(f"Flow cell: the card is on {mine_plan.name}, the pool's card on {their_plan.name}; it stays on {mine_plan.name}")
+        elif other.lanes and design.lanes and sorted(other.lanes) != sorted(design.lanes):
+            link.warnings.append(f"Lanes differ on {mine_plan.name}: {', '.join(map(str, design.lanes))} on the card, {', '.join(map(str, other.lanes))} on the pool's card; the card's are kept")
+        elif other.lanes and not design.lanes:
+            link.taken.append(f"Lanes: {', '.join(map(str, other.lanes))}")
+    return link
+
+
+def apply_link(session: orm.Session, link: Link) -> str:
+    """Link the card to the pool as planned (plan_link, not refused); answers what was done."""
+    design, pool, other = link.design, link.pool, link.other
+    if link.refusal is not None:
+        raise ValueError(link.refusal)
+    num_entries, old_name = link.num_entries, design.name
+    if other is not None:
+        for attr in ("num_m_requested_reads", "library_type", "num_samples", "expected_date", "hold_reason"):
+            if getattr(design, attr) is None:
+                setattr(design, attr, getattr(other, attr))
+        if cycles_text(design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2) is None and \
+                cycles_text(other.cycles_r1, other.cycles_i1, other.cycles_i2, other.cycles_r2) is not None:
+            design.cycles_r1, design.cycles_i1, design.cycles_i2, design.cycles_r2 = other.cycles_r1, other.cycles_i1, other.cycles_i2, other.cycles_r2
+        if design.flow_cell_design_id is None and other.flow_cell_design_id is not None:
+            design.flow_cell_design_id, design.lanes, design.position = other.flow_cell_design_id, other.lanes, other.position
+        elif design.flow_cell_design_id == other.flow_cell_design_id and not design.lanes:
+            design.lanes = other.lanes
+        session.add(design)
+        session.flush()  # the card has an id for the notes and to-dos it takes over
+        session.execute(sa.update(models.TODOComment).where(models.TODOComment.pool_design_id == other.id).values(pool_design_id=design.id))
+        session.expire(other, ["entries"])
+        session.delete(other)
+        session.flush()  # the pool is free for the card (one card per pool)
+    design.pool_id = pool.id
+    design.name = pool.name[:models.PoolDesign.name.type.length]  # the card now stands for the LIMS pool, and takes its name
+    session.add(design)
+    session.flush()
+    session.expire(design, ["entries", "pool"])
+    message = f"{old_name} is now pool {pool.name}"
+    if other is not None:
+        message += ", merged with the pool's card" + (f" ({num_entries} notes and to-dos moved over)" if num_entries else "")
+    return message
 
 
 def design_key(design: models.PoolDesign) -> str:
@@ -284,6 +409,13 @@ class Container:
         """The cycles the flow cell runs, R1, I1, I2, R2: the experiment's once all are set, else the most any card
         needs. A card below it does not use the flow cell's full read length."""
         return cycle_target(self.experiment, [c.design for c in self.cards])
+
+    @property
+    def experiment_blocker(self) -> str | None:
+        """Why the plan cannot become an experiment yet (it has design pools); None for experiments."""
+        if self.plan is None or self.experiment is not None:
+            return None
+        return experiment_blocker(self.plan)
 
     @property
     def experiment_cycles(self) -> str | None:
@@ -732,6 +864,16 @@ def spread_on_lanes(reads: dict[Any, float], num_lanes: int, capacity: float, mo
     # ties: the packing that suits the mode, tried first
     first, second = (pack(tight=True), pack(tight=False)) if mode == "fill" else (pack(tight=False), pack(tight=True))
     return min(first, second, key=score)
+
+
+def experiment_blocker(plan: models.FlowCellDesign) -> str | None:
+    """Why the plan cannot become an experiment yet: only real (LIMS) pools go on an experiment, so every design
+    pool on it must be linked to a LIMS pool or taken off first."""
+    designs = [d.name for d in plan.pool_designs if d.pool_id is None]
+    if not designs:
+        return None
+    return (f"{len(designs)} design pool{'s' if len(designs) > 1 else ''} on it ({', '.join(designs)}): "
+            "link them to LIMS pools or take them off first")
 
 
 def open_plans(session: Any) -> list[models.FlowCellDesign]:

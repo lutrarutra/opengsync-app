@@ -1019,7 +1019,7 @@
 }
 
 /* while a pool card is dragged, a collapsed flow cell's title row becomes its drop area */
-.plan-board-container.plan-dragging .plan-fc.collapsed > .plan-drop {
+.plan-board-container.plan-dragging .plan-fc.collapsed > .plan-drop:not(.plan-drop-locked) {
     display: flex;
     align-items: center;
     justify-content: center;

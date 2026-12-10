@@ -1,12 +1,14 @@
 
 {% from "components/spinner.jinja2" import spinner %}
 {% from "components/status_bar.jinja2" import seq_request_status_bar, experiment_status_bar with context %}
+{% from "components/timeline_calendar.jinja2" import calendar_frame %}
 
 {% extends "base.html" %}
 {% set active_page = "dashboard-page" %}
 {% block content %}
-{% macro dash_panel(id, title, icon, href=none, count=false) %}
-<section class="dash-panel" data-panel="{{ id }}" data-title="{{ title }}" data-icon="{{ icon }}"{% if href %} data-href="{{ href }}"{% endif %}{% if count %} data-count-id="dash-count-{{ id }}"{% endif %} role="tabpanel">
+{# default_hidden: an optional panel, not in the layout until added from a group's ⋯ menu (js/dashboard-layout.js) #}
+{% macro dash_panel(id, title, icon, href=none, count=false, default_hidden=false) %}
+<section class="dash-panel" data-panel="{{ id }}" data-title="{{ title }}" data-icon="{{ icon }}"{% if href %} data-href="{{ href }}"{% endif %}{% if count %} data-count-id="dash-count-{{ id }}"{% endif %}{% if default_hidden %} data-default-hidden{% endif %} role="tabpanel">
     {{ caller() }}
 </section>
 {% endmacro %}
@@ -47,7 +49,7 @@
         {% include "components/workflow-container.html"%}
         {% endcall %}
         {% call dash_panel("system", "System", "bi-hdd-network") %}
-        <div class="dash-panel-scroll p-2 d-flex flex-column gap-3">
+        <div class="dash-panel-scroll d-flex flex-column gap-3">
             <section class="status-card" aria-label="Storage">
                 <header class="status-card-header">
                     <span class="status-card-title"><i class="bi bi-hdd-network" aria-hidden="true"></i> Storage</span>
@@ -88,11 +90,26 @@
             </section>
         </div>
         {% endcall %}
+        {# a timeline per view (Lab > Timeline, js/timeline.js): its relevant events only (no legend), its own zoom;
+           started when first shown, so hidden ones load nothing #}
+        {% for view, label in timeline_views.items() %}
+        {% call dash_panel("timeline-" ~ view, label ~ " timeline", "bi-calendar-range", url_for("timeline_page") ~ "?view=" ~ view, default_hidden=true) %}
+        <div class="timeline-page tl-embedded">
+            <div class="tlc" data-tl-lazy data-view="{{ view }}" data-key="dash-{{ view }}" data-zoom="8" data-relevant="{{ timeline_relevant[view] | join(' ') }}" data-url="{{ url_for('timeline_data') }}"
+                data-today="{{ today.isoformat() }}" data-views='{{ timeline_views.items() | list | tojson }}'
+                data-user='{{ {"id": current_user.id, "name": current_user.name, "initials": current_user.initials} | tojson }}'>
+                {{ calendar_frame() }}
+            </div>
+        </div>
+        {% endcall %}
+        {% endfor %}
     </div>
     <div class="dash dash-grid" id="dash-grid"></div>
 </div>
 {# runs before htmx processes the page, so the feeds load straight into the user's layout #}
 <script src="{{ url_for('static', filename='js/dashboard-layout.js') }}"></script>
+<script src="{{ url_for('static', filename='js/hover-card.js') }}"></script>
+<script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
 <script>
 DashLayout.init(document.getElementById("dash-grid"), document.getElementById("dash-panel-store"), {
     cookieName: "dash_layout",
@@ -103,6 +120,15 @@ DashLayout.init(document.getElementById("dash-grid"), document.getElementById("d
             { s: "col", z: [0.5, 0.5], c: [{ t: ["projects", "pools", "preps"] }, { t: ["calendar", "workflows", "system"] }] },
         ],
     },
+});
+// the timeline panels start when first in view: an added panel's active tab
+document.querySelectorAll("[data-tl-lazy]").forEach((calendar) => {
+    const observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        Timeline.init(calendar);
+    });
+    observer.observe(calendar);
 });
 </script>
 <script>

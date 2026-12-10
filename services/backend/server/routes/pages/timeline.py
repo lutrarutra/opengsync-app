@@ -3,7 +3,7 @@ from typing import cast
 
 from fastapi import APIRouter, Depends, Query
 
-from opengsync_db import SyncSession
+from opengsync_db import SyncSession, models
 
 from ...core import dependencies, responses, exceptions as exc, timeline as tl
 from ...core.search import SEARCH_KINDS, search_groups
@@ -23,13 +23,16 @@ SEARCH_SINGLE_KIND = 30
 
 
 @router.get("/")
-def timeline_page(show: str | None = Query(None, description="Records to show on their own (see timeline_show), e.g. project:12,pool:3")):
+def timeline_page(
+    show: str | None = Query(None, description="Records to show on their own (see timeline_show), e.g. project:12,pool:3"),
+    view: str | None = Query(None, description="The view to open on (the dashboard's timeline panels link here)"),
+):
     """A calendar of events from what the database records, in one of its views (pools, samples, preps, projects).
     It loads each view from timeline_data when picked, and more weeks as it scrolls. With show, only those records
     (from timeline_show), zoomed to fit their events."""
     return responses.html_response(
         template="timeline_page.html", title="Timeline", today=dt.date.today(), event_types=tl.EVENT_TYPES, views=tl.VIEWS,
-        show=show or None, search_kinds=[SEARCH_KINDS[key] for key in SEARCH_KINDS if key in SEARCHABLE],
+        show=show or None, view=view if view in tl.VIEWS else None, search_kinds=[SEARCH_KINDS[key] for key in SEARCH_KINDS if key in SEARCHABLE],
         # for the search's picked list: a ref's kind ("pool") -> its search kind and label
         show_kinds={show_kind: {"key": key, "label": SEARCH_KINDS[key].label} for key, show_kind in SEARCHABLE.items()},
     )
@@ -49,20 +52,23 @@ def parse_refs(refs: str) -> list[tuple[tl.ShowKind, int]]:
 
 
 @router.get("/show")
-def timeline_show(session: SyncSession = Depends(dependencies.db_session), refs: str = Query(..., description="e.g. project:12,pool:3")) -> dict:
+def timeline_show(
+    session: SyncSession = Depends(dependencies.db_session), refs: str = Query(..., description="e.g. project:12,pool:3"),
+    current_user: models.User = Depends(dependencies.require_insider),
+) -> dict:
     """These records only, one row each with all their events (also closed and old ones), and the days they span."""
-    return tl.show(session, parse_refs(refs))
+    return tl.show(session, parse_refs(refs), user_id=current_user.id)
 
 
 @router.get("/data")
 def timeline_data(
     session: SyncSession = Depends(dependencies.db_session), start: dt.date = Query(...), end: dt.date = Query(...),
-    view: tl.View = Query("pools"),
+    view: tl.View = Query("pools"), current_user: models.User = Depends(dependencies.require_insider),
 ) -> dict:
     """One view's groups with events between start and end (inclusive), for the calendar's lazy loading."""
     if end < start or (end - start).days > MAX_DAYS:
         raise exc.BadRequestException(f"Pick a range of at most {MAX_DAYS} days")
-    return tl.load(session, start, end, view)
+    return tl.load(session, start, end, view, user_id=current_user.id)
 
 
 @router.get("/search")

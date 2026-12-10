@@ -5,7 +5,7 @@
 <div id="plan-board" class="plan-board-container" hx-disinherit="*"
     hx-get="{{ url_for('render_plan_board') }}" hx-trigger="planBoardChanged from:body" hx-swap="outerHTML"
     data-drop-url="{{ url_for('drop_on_plan_board') }}" data-link-url="{{ url_for('link_plan_card_to_pool') }}"
-    data-link-preview-url="{{ url_for('preview_plan_card_link') }}"
+    data-link-preview-url="{{ url_for('preview_plan_card_link') }}" data-board-url="{{ url_for('render_plan_board') }}"
     data-reorder-url="{{ url_for('reorder_plan_cards') }}">
     <div class="plan-layout">
         <section class="plan-pools" aria-label="Design pools">
@@ -14,7 +14,7 @@
                     <span>Design pools</span>
                     <span class="plan-column-count">{{ board.possible_cards | length }}{% if board.num_m_reads_possible %} · {{ board.num_m_reads_possible | m_reads }} M{% endif %}</span>
                 </div>
-                <div class="plan-column-hint">Planned pools, not in the LIMS yet. You can link a design pool to a LIMS pool by dragging it on top of an existing pool in the LIMS pools column.</div>
+                <div class="plan-column-hint">Planned pools, not in the LIMS yet. When the pool exists, drop the design pool and its LIMS pool on each other (also on a flow cell) to link them.</div>
             </header>
             {# the add form scrolls with the cards, outside the drop list (nothing is dropped above it), so this
                column's header is no taller than the others' #}
@@ -104,12 +104,15 @@ function plan_board_confirm_link(pool_design_id, pool_id, relink) {
             return response.text();
         })
         .then(function (html) {
-            const preview = new DOMParser().parseFromString(html, "text/html").querySelector(".plan-link-preview");
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const preview = doc.querySelector(".plan-link-preview");
             const ok = preview && preview.dataset.ok === "true";
             const warned = preview && preview.dataset.warnings !== "0";
+            // the server's preview element itself; anything else only as text
+            const content = preview || Object.assign(document.createElement("div"), { textContent: doc.body.textContent.trim() });
             return Swal.fire({
-                title: ok ? "Link to this LIMS pool?" : "Cannot link",
-                html: preview ? preview.outerHTML : html,
+                titleText: ok ? "Link to this LIMS pool?" : "Cannot link",
+                html: content,
                 icon: !ok ? "error" : (warned ? "warning" : "question"),
                 showDenyButton: ok,
                 confirmButtonText: ok ? "Link" : "OK",
@@ -186,30 +189,43 @@ function plan_board_collapse_all() {
         if (collapsed.has(fc.dataset.flowCell)) plan_board_set_collapsed(fc, true);
     });
 
-    // a design pool dropped on a LIMS pool with nothing planned yet links the card to it (as the link icon does);
-    // native drag events still reach the pool while SortableJS drags
+    // a design pool and a LIMS pool dropped on each other link the card to the pool (as the link icon does), also
+    // on a flow cell; a pool that has a card already is merged into the design pool. Listened for in the capture
+    // phase: SortableJS handles the same native drag events on its lists.
     let dragged = null, linking = false;
-    const linkable = function (pool) {
-        return dragged && dragged.dataset.item === "design" && dragged.dataset.kind === "design" && !dragged.classList.contains("locked");
+    const link_pair = function (target) {
+        if (!dragged || dragged.classList.contains("locked") || !target || !target.closest) return null;
+        const card = target.closest("#plan-board .plan-item");
+        if (!card || card === dragged || card.classList.contains("locked")) return null;
+        const kinds = dragged.dataset.kind + ">" + card.dataset.kind;
+        if (kinds === "design>lims") return { target: card, design: dragged, pool: card };
+        if (kinds === "lims>design") return { target: card, design: card, pool: dragged };
+        return null;
     };
-    board.querySelectorAll('[data-accepts=lims] .plan-item[data-item=pool]').forEach(function (pool) {
-        pool.addEventListener("dragover", function (e) {
-            if (!linkable(pool)) return;
-            e.preventDefault();
-            pool.classList.add("plan-link-target");
+    const clear_link_targets = function (except) {
+        board.querySelectorAll(".plan-link-target").forEach(function (el) { if (el !== except) el.classList.remove("plan-link-target"); });
+    };
+    board.addEventListener("dragover", function (e) {
+        const pair = link_pair(e.target);
+        clear_link_targets(pair ? pair.target : null);
+        if (!pair) return;
+        e.preventDefault();
+        pair.target.classList.add("plan-link-target");
+    }, true);
+    board.addEventListener("drop", function (e) {
+        const pair = link_pair(e.target);
+        if (!pair) return;
+        e.preventDefault();
+        linking = true;
+        clear_link_targets(null);
+        const pool_design_id = pair.design.dataset.itemId, pool_id = pair.pool.dataset.poolId;
+        const params = new URLSearchParams({ pool_design_id: pool_design_id, pool_id: pool_id });
+        plan_board_confirm_link(pool_design_id, pool_id, false).then(function (go) {
+            // cancelled: the board again, in case the drag moved the card before it reached its partner
+            if (go) htmx.ajax("POST", board.dataset.linkUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
+            else htmx.ajax("GET", board.dataset.boardUrl, { target: "#plan-board", swap: "outerHTML" });
         });
-        pool.addEventListener("dragleave", function () { pool.classList.remove("plan-link-target"); });
-        pool.addEventListener("drop", function (e) {
-            if (!linkable(pool)) return;
-            e.preventDefault();
-            linking = true;
-            pool.classList.remove("plan-link-target");
-            const params = new URLSearchParams({ pool_design_id: dragged.dataset.itemId, pool_id: pool.dataset.itemId });
-            plan_board_confirm_link(dragged.dataset.itemId, pool.dataset.itemId, false).then(function (go) {
-                if (go) htmx.ajax("POST", board.dataset.linkUrl + "?" + params, { target: "#plan-board", swap: "outerHTML" });
-            });
-        });
-    });
+    }, true);
 
     const list_order = function (list) {
         return Array.from(list.querySelectorAll(":scope > .plan-item:not(.locked)"))
@@ -218,6 +234,7 @@ function plan_board_collapse_all() {
 
     load_sortablejs().then(function (Sortable) {
         board.querySelectorAll(".plan-drop").forEach(function (zone) {
+            if (zone.dataset.target === "locked") return;  // an experiment: changed on the experiment page
             const accepts = zone.dataset.accepts;  // set on the two pool columns
             const sortable = zone.dataset.target === "pools" ? accepts === "design" : ["plan", "experiment"].includes(zone.dataset.target);
             Sortable.create(zone, {
@@ -235,13 +252,15 @@ function plan_board_collapse_all() {
                 filter: "button, a, input, select, textarea, label, .plan-card-editor",
                 preventOnFilter: false,
                 ghostClass: "plan-card-ghost",
+                // over a card it would be linked with, the list stays still so the card can be dropped on it
+                onMove: function (event) { return link_pair(event.related) ? false : true; },
                 animation: 120,
                 // while dragging, collapsed flow cells show a drop area on their title row
                 onStart: function (event) { dragged = event.item; board.classList.add("plan-dragging"); },
                 onEnd: function (event) {
                     dragged = null;
                     board.classList.remove("plan-dragging");
-                    board.querySelectorAll(".plan-link-target").forEach(function (el) { el.classList.remove("plan-link-target"); });
+                    clear_link_targets(null);
                     if (linking) { linking = false; return; }
                     const to = event.to;
                     const params = new URLSearchParams({ target: to.dataset.target });

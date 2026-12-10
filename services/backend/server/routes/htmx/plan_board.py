@@ -2,8 +2,8 @@
 
 Writes pool designs and flow cell designs. Every LIMS pool shows as a card; its pool design is written with
 the first change made on it (a card names itself by pool_design_id, or by pool_id until it is saved).
-Real records change only through the platform's own actions:
-a LIMS pool dropped on a Draft experiment is linked as the experiment's "Select pools" would do it.
+Real records are not changed here: experiments are locked on the board and changed on the experiment page.
+A design pool and a LIMS pool dropped on each other are linked (merged, if the pool had a card already).
 Each control changes one thing. Edits that cannot change a flow cell's totals (date, to-do, hold) answer
 with the card alone; everything else answers with the board.
 """
@@ -13,7 +13,7 @@ from typing import Any, Literal
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Query, Request
 
-from opengsync_db import SyncSession, models, queries as Q, categories as C, actions
+from opengsync_db import SyncSession, models, queries as Q, categories as C
 
 from ...core import dependencies, exceptions as exc, plan_board, plan_lanes, responses
 from ... import forms
@@ -90,33 +90,40 @@ def _editor(session: SyncSession, design: models.PoolDesign, kind: str, error: s
     )
 
 
-def _check_experiment_open(experiment: models.Experiment | None) -> None:
-    """Experiments past Draft are not edited from the board."""
-    if experiment is not None and experiment.status != plan_board.OPEN_EXPERIMENT_STATUS:
+def _check_experiment_open(experiment: models.Experiment | None, notes: bool = False) -> None:
+    """An experiment is locked on the board: it is changed on the experiment page. Only notes and to-dos (notes)
+    can still be added on a Draft experiment's flow cell and pools; past Draft it is no longer on the board."""
+    if experiment is None:
+        return
+    if experiment.status != plan_board.OPEN_EXPERIMENT_STATUS:
         raise exc.BadRequestException(f"Experiment {experiment.name} is {experiment.status.label}: it is no longer planned here")
+    if not notes:
+        raise exc.BadRequestException(f"{experiment.name} is an experiment: change it on the experiment page (notes and to-dos can still be added here)")
 
 
-def _design(session: SyncSession, pool_design_id: int) -> models.PoolDesign:
-    """A card that can still be edited: not on a plan whose experiment is past Draft."""
+def _design(session: SyncSession, pool_design_id: int, notes: bool = False) -> models.PoolDesign:
+    """A card that can still be edited: not on an experiment (with notes: on a Draft one at most)."""
     design = session.get_one(Q.pool_design.select(id=pool_design_id))
     if design.flow_cell_design is not None:
-        _check_experiment_open(design.flow_cell_design.experiment)
+        _check_experiment_open(design.flow_cell_design.experiment, notes)
+    if design.pool is not None:
+        _check_experiment_open(design.pool.experiment, notes)
     return design
 
 
-def _card_design(session: SyncSession, pool_design_id: int | None, pool_id: int | None) -> models.PoolDesign:
+def _card_design(session: SyncSession, pool_design_id: int | None, pool_id: int | None, notes: bool = False) -> models.PoolDesign:
     """The card a request names: a pool design, or a LIMS pool's card. A pool without a pool design gets one that
-    is not saved yet; _save writes it with the first change."""
+    is not saved yet; _save writes it with the first change. notes: only its notes and to-dos are changed."""
     if pool_design_id is not None:
-        return _design(session, pool_design_id)
+        return _design(session, pool_design_id, notes)
     if pool_id is None:
         raise exc.BadRequestException("Missing card")
     existing = session.scalars(sa.select(models.PoolDesign.id).where(models.PoolDesign.pool_id == pool_id)).first()
     if existing is not None:
-        return _design(session, existing)
+        return _design(session, existing, notes)
     pool = session.get_one(Q.pool.select(id=pool_id))
     if pool.experiment is not None:
-        _check_experiment_open(pool.experiment)
+        _check_experiment_open(pool.experiment, notes)
     elif pool.status not in plan_board.PLACEABLE_POOL_STATUSES:
         raise exc.BadRequestException(f"Pool {pool.name} is {pool.status.label}: it is no longer planned here")
     return plan_board.pool_card_design(pool)
@@ -135,9 +142,9 @@ def _entry(session: SyncSession, entry_id: int) -> tuple[models.TODOComment, mod
     """A note or to-do, with what it is on: a card, or a flow cell (either must still be editable)."""
     entry = session.get(models.TODOComment, entry_id)
     if entry is not None and entry.pool_design_id is not None:
-        return entry, _design(session, entry.pool_design_id), None
+        return entry, _design(session, entry.pool_design_id, notes=True), None
     if entry is not None and entry.flow_cell_design_id is not None:
-        return entry, None, _plan(session, entry.flow_cell_design_id)
+        return entry, None, _plan(session, entry.flow_cell_design_id, notes=True)
     raise exc.NotFoundException("No such note or to-do")
 
 
@@ -168,10 +175,10 @@ def _entry_values(request: Request) -> tuple[str, bool]:
     return text, str(form.get("checkable") or "") not in ("", "false", "0")
 
 
-def _plan(session: SyncSession, flow_cell_design_id: int) -> models.FlowCellDesign:
-    """A plan that can still be edited: its experiment, if any, is Draft."""
+def _plan(session: SyncSession, flow_cell_design_id: int, notes: bool = False) -> models.FlowCellDesign:
+    """A plan that can still be edited: not an experiment yet (with notes: a Draft experiment at most)."""
     plan = session.get_one(Q.flow_cell_design.select(id=flow_cell_design_id))
-    _check_experiment_open(plan.experiment)
+    _check_experiment_open(plan.experiment, notes)
     return plan
 
 
@@ -188,8 +195,8 @@ def _new_plan_name(session: SyncSession) -> str:
 
 
 def _plan_for_experiment(session: SyncSession, experiment: models.Experiment) -> models.FlowCellDesign:
-    """The plan attached to a Draft experiment, made on first use."""
-    _check_experiment_open(experiment)
+    """The plan attached to a Draft experiment, made on first use (to hold notes of its pools)."""
+    _check_experiment_open(experiment, notes=True)
     plan = session.scalars(sa.select(models.FlowCellDesign).where(models.FlowCellDesign.experiment_id == experiment.id)).first()
     if plan is None:
         plan = Q.flow_cell_design.create(name=experiment.name[:PLAN_NAME_LENGTH], flow_cell_type=experiment.workflow.flow_cell_type)
@@ -197,17 +204,6 @@ def _plan_for_experiment(session: SyncSession, experiment: models.Experiment) ->
         plan.shared_lanes = experiment.workflow.combined_lanes
         session.save(plan, flush=True)
     return plan
-
-
-def _link_to_experiment(session: SyncSession, design: models.PoolDesign, experiment: models.Experiment | None) -> tuple[bool, str | None]:
-    """Link the card's LIMS pool (any status) to the experiment, as "Select pools" on the experiment does. A design
-    pool is not a pool: it stays planned on the flow cell. Returns whether it was linked, and what to tell the user."""
-    pool = design.pool
-    if experiment is None or pool is None or pool.experiment_id is not None:
-        return False, None
-    lanes = plan_board.add_to_experiment(session, design, experiment)
-    on = "" if experiment.workflow.combined_lanes else (f" on lane{'s' if len(lanes or []) > 1 else ''} {', '.join(map(str, lanes))}" if lanes else ", on no lane yet")
-    return True, f"Pool {pool.name} added to experiment {experiment.name}{on}"
 
 
 def _apply_order(session: SyncSession, order: str | None, plan_id: int | None, new_design: models.PoolDesign | None = None) -> None:
@@ -273,8 +269,8 @@ def render_plan_card_editor(
         return _entry_editor(kind, design=design, plan=plan, entry=entry)
     if kind in ("note", "todo"):
         if flow_cell_design_id is not None:
-            return _entry_editor(kind, plan=_plan(session, flow_cell_design_id))
-        return _entry_editor(kind, design=_card_design(session, pool_design_id, pool_id))
+            return _entry_editor(kind, plan=_plan(session, flow_cell_design_id, notes=True))
+        return _entry_editor(kind, design=_card_design(session, pool_design_id, pool_id, notes=True))
     return _editor(session, _card_design(session, pool_design_id, pool_id), kind)
 
 
@@ -283,7 +279,7 @@ def drop_on_plan_board(
     session: SyncSession = Depends(dependencies.db_session),
     item: Literal["design", "pool"] = Query(...),
     item_id: int = Query(...),
-    target: Literal["pools", "plan", "experiment", "new"] = Query(...),
+    target: Literal["pools", "plan", "new"] = Query(...),
     target_id: int | None = Query(None),
     order: str | None = Query(None, max_length=10000),
 ):
@@ -299,7 +295,6 @@ def drop_on_plan_board(
     if (reason := plan_board.locked_reason(design)) is not None:
         raise exc.BadRequestException(reason)
 
-    experiment: models.Experiment | None = None
     if target == "pools":
         design.flow_cell_design_id = None
         design.lanes = None
@@ -313,23 +308,16 @@ def drop_on_plan_board(
     else:
         if target_id is None:
             raise exc.BadRequestException("Missing target")
-        if target == "plan":
-            plan = _open_plan(session, target_id)
-        else:
-            plan = _plan_for_experiment(session, session.get_one(Q.experiment.select(id=target_id)))
+        plan = _open_plan(session, target_id)
         if design.flow_cell_design_id != plan.id:
             design.lanes = None
         design.flow_cell_design_id = plan.id
-        experiment = plan.experiment
-        done = f"{design.name} planned on {plan.experiment.name if plan.experiment else plan.name}"
+        done = f"{design.name} planned on {plan.name}"
 
     _save(session, design)
-    if target in ("pools", "plan", "experiment"):
+    if target in ("pools", "plan"):
         _apply_order(session, order, design.flow_cell_design_id, new_design=design)
-    linked, note = _link_to_experiment(session, design, experiment)
-    if linked:
-        return _board(session, flash=_ok(note or done))
-    return _board(session, flash=responses.flash(f"{done}. {note}", "info") if note else _ok(done))
+    return _board(session, flash=_ok(done))
 
 
 @router.post("/reorder")
@@ -349,23 +337,6 @@ def reorder_plan_cards(
     return _board(session, flash=_ok("Order saved"))
 
 
-def _link_refusal(session: SyncSession, design: models.PoolDesign, pool: models.Pool, relink: bool = False) -> str | None:
-    """Why the card cannot be linked to the pool, if it cannot. relink: the card may already stand for another
-    pool (the link editor), not only a design pool dropped on a LIMS pool."""
-    if design.pool_id == pool.id:
-        return f"Card {design.name} already stands for pool {pool.name}"
-    if design.pool_id is not None and not relink:
-        return f"Card {design.name} already stands for a LIMS pool"
-    if pool.experiment_id is not None or pool.status not in plan_board.PLACEABLE_POOL_STATUSES:
-        return f"Pool {pool.name} cannot be planned any more ({pool.status.label})"
-    other = session.scalars(sa.select(models.PoolDesign).where(
-        models.PoolDesign.pool_id == pool.id, models.PoolDesign.id.is_distinct_from(design.id),
-    )).first()
-    if other is not None:
-        return f"Card {other.name} already stands for pool {pool.name}: it has its own notes"
-    return None
-
-
 @router.get("/link-preview")
 def preview_plan_card_link(
     session: SyncSession = Depends(dependencies.db_session),
@@ -373,26 +344,14 @@ def preview_plan_card_link(
     pool_id: int = Query(...),
     relink: bool = Query(False),
 ):
-    """What linking the card to the pool will do, and where they disagree; shown before the link is made.
-    Writes nothing."""
+    """What linking the card to the pool will do, where they disagree, and what is merged when the pool has a
+    card of its own; shown before the link is made. Writes nothing."""
     design = _design(session, pool_design_id)
     pool = session.get_one(Q.pool.select(id=pool_id))
-    refusal = _link_refusal(session, design, pool, relink=relink)
-    plan = design.flow_cell_design
-    experiment = plan.experiment if plan is not None else None
-    card_reads = plan_board.reads(design.num_m_requested_reads)
-    pool_reads = plan_board.reads(pool.num_m_reads_requested)
-    warnings: list[str] = []
-    if design.name != pool.name:
-        warnings.append(f"Names differ: the card is called {design.name}, it will take the pool's name {pool.name}")
-    if card_reads is not None and pool_reads is not None and abs(card_reads - pool_reads) > 1e-6:
-        warnings.append(f"Reads differ: {card_reads:g} M planned on the card, {pool_reads:g} M requested for the pool; the pool's count is used from now on")
-    if design.library_type is not None and pool.libraries and design.library_type not in {lib.type for lib in pool.libraries}:
-        warnings.append(f"Library type differs: the card expects {design.library_type.abbreviation}, the pool has none of that type")
+    link = plan_board.plan_link(session, design, pool, relink=relink)
     return responses.htmx_response(
-        template="components/design/plan_link_preview.html",
-        design=design, pool=pool, refusal=refusal, warnings=warnings, plan=plan, experiment=experiment,
-        card_reads=card_reads, pool_reads=pool_reads,
+        template="components/design/plan_link_preview.html", link=link,
+        card_reads=plan_board.reads(design.num_m_requested_reads), pool_reads=plan_board.reads(pool.num_m_reads_requested),
     )
 
 
@@ -402,22 +361,17 @@ def link_plan_card_to_pool(
     pool_design_id: int = Query(...),
     pool_id: int = Query(...),
 ):
-    """A design pool dropped on a LIMS pool: the card now stands for that pool (as the link icon does).
-    Notes, to-do and flow cell stay. On a Draft experiment's flow cell the pool is added to it."""
+    """A design pool and a LIMS pool dropped on each other: the card now stands for that pool (as the link icon
+    does). Its notes, to-dos and flow cell stay; a card the pool already had is merged into it."""
     design = _design(session, pool_design_id)
     pool = session.get_one(Q.pool.select(id=pool_id))
-    if (refusal := _link_refusal(session, design, pool)) is not None:
-        raise exc.BadRequestException(refusal)
-    message = f"{design.name} is now pool {pool.name}"
-    design.pool_id = pool.id
-    design.name = pool.name[:NAME_LENGTH]  # the card now stands for the LIMS pool, and takes its name
-    session.save(design, flush=True)
-    session.refresh(design)
-    plan = design.flow_cell_design
-    linked, note = _link_to_experiment(session, design, plan.experiment if plan is not None else None)
-    if note:
-        message = f"{message}. {note}"
-    return _board(session, flash=responses.flash(message, "success"))
+    link = plan_board.plan_link(session, design, pool)
+    if link.refusal is not None:
+        raise exc.BadRequestException(link.refusal)
+    message = plan_board.apply_link(session, link)
+    if link.warnings:
+        return _board(session, flash=responses.flash(f"{message}; the card's values were kept where they differed", "warning"))
+    return _board(session, flash=_ok(message))
 
 
 @router.post("/store-pool")
@@ -482,7 +436,7 @@ def add_plan_card_entry(
     pool_design_id: int | None = Query(None), pool_id: int | None = Query(None),
 ):
     """Add a note, or a to-do (checkable), to the card; earlier ones stay."""
-    design = _card_design(session, pool_design_id, pool_id)
+    design = _card_design(session, pool_design_id, pool_id, notes=True)
     try:
         text, checkable = _entry_values(request)
     except ValueError as e:
@@ -502,7 +456,7 @@ def add_plan_entry(
     flow_cell_design_id: int = Query(...),
 ):
     """Add a note, or a to-do (checkable), to the flow cell."""
-    plan = _plan(session, flow_cell_design_id)
+    plan = _plan(session, flow_cell_design_id, notes=True)
     try:
         text, checkable = _entry_values(request)
     except ValueError as e:
@@ -578,37 +532,10 @@ def toggle_plan_card_lane(
     return _board(session, flash=_ok(f"{design.name} {'planned on' if lane in lanes else 'taken off'} lane {lane}"))
 
 
-@router.post("/toggle-experiment-lane")
-def toggle_experiment_pool_lane(
-    session: SyncSession = Depends(dependencies.db_session),
-    pool_id: int = Query(...),
-    lane: int = Query(..., ge=1),
-):
-    """Put a pool that is on a Draft experiment with separate lanes on a lane, or take it off: the real lane, as
-    the lane buttons on the experiment page do."""
-    pool = session.get_one(Q.pool.select(id=pool_id))
-    experiment = pool.experiment
-    if experiment is None:
-        raise exc.BadRequestException(f"Pool {pool.name} is on no experiment")
-    _check_experiment_open(experiment)
-    if experiment.workflow.combined_lanes:
-        raise exc.BadRequestException(f"{experiment.name} shares its lanes: every pool is on every lane")
-    lane_row = session.scalars(sa.select(models.Lane).where(models.Lane.experiment_id == experiment.id, models.Lane.number == lane)).first()
-    if lane_row is None:
-        raise exc.BadRequestException(f"{experiment.name} has no lane {lane}")
-    if any(link.lane_num == lane for link in pool.lane_links):
-        actions.remove_pool_from_lane(session, experiment=experiment, pool=pool, lane=lane_row)
-        message = f"Pool {pool.name} taken off lane {lane} of {experiment.name}"
-    else:
-        actions.add_pool_to_lane(session, experiment=experiment, pool=pool, lane=lane_row)
-        message = f"Pool {pool.name} put on lane {lane} of {experiment.name}"
-    return _board(session, flash=_ok(message))
-
-
 @router.post("/set-links")
 def set_plan_card_links(request: Request, session: SyncSession = Depends(dependencies.db_session), pool_design_id: int | None = Query(None), pool_id: int | None = Query(None)):
-    """Point the card at a LIMS pool (or at none). A pool on a Draft experiment's flow cell joins the experiment (as
-    linking by dragging does); nothing else about it changes."""
+    """Point the card at a LIMS pool (or at none); the pool is not changed. A card the pool already had is merged
+    into this one (plan_board.apply_link); a pool on an experiment is planned there, not on the board."""
     design = _card_design(session, pool_design_id, pool_id)
     form = _form(request)
     ids: dict[str, int | None] = {}
@@ -617,24 +544,16 @@ def set_plan_card_links(request: Request, session: SyncSession = Depends(depende
         if value and not value.isdigit():
             return _editor(session, design, "link", error="Pick from the list")
         ids[key] = int(value) if value else None
-    if ids["pool_id"] is not None and ids["pool_id"] != design.pool_id:
-        session.get_one(Q.pool.select(id=ids["pool_id"]))
-        other = session.scalars(sa.select(models.PoolDesign).where(
-            models.PoolDesign.pool_id == ids["pool_id"], models.PoolDesign.id.is_distinct_from(design.id),
-        )).first()
-        if other is not None:
-            return _editor(session, design, "link", error=f"Card {other.name} already stands for this pool")
-    if ids["pool_id"] is not None and ids["pool_id"] != design.pool_id:
-        design.name = session.get_one(Q.pool.select(id=ids["pool_id"])).name[:NAME_LENGTH]
-    design.pool_id = ids["pool_id"]
-    _save(session, design)
-    # on a Draft experiment's flow cell the newly linked pool joins the experiment, as linking by dragging does
-    session.flush()
-    session.refresh(design)
-    plan = design.flow_cell_design
-    _, note = _link_to_experiment(session, design, plan.experiment if plan is not None else None)
-    message = f"Links of {design.name} saved"
-    return _board(session, flash=_ok(f"{message}. {note}" if note else message))
+    if ids["pool_id"] is None or ids["pool_id"] == design.pool_id:
+        design.pool_id = ids["pool_id"]
+        _save(session, design)
+        return _board(session, flash=_ok(f"Links of {design.name} saved"))
+    new_pool = session.get_one(Q.pool.select(id=ids["pool_id"]))
+    link = plan_board.plan_link(session, design, new_pool, relink=True)
+    if link.refusal is not None:
+        return _editor(session, design, "link", error=link.refusal)
+    message = plan_board.apply_link(session, link)
+    return _board(session, flash=responses.flash(message, "warning" if link.warnings else "success"))
 
 
 @router.post("/set-details")
@@ -711,12 +630,14 @@ def set_plan_workflow(request: Request, session: SyncSession = Depends(dependenc
     return _board(session, flash=_ok(f"{plan.name}: {workflow.label} ({lanes})"))
 
 
-def _lane_container(session: SyncSession, flow_cell_design_id: int | None, experiment_id: int | None) -> plan_board.Container:
-    """The flow cell (a plan, or a Draft experiment) whose pools are put on lanes; separate lanes only."""
+def _lane_container(session: SyncSession, flow_cell_design_id: int | None, experiment_id: int | None, origin: "LaneOrigin") -> plan_board.Container:
+    """The flow cell whose pools are put on lanes; separate lanes only. A plan from the board; a Draft experiment
+    only from its experiment page (on the board experiments are locked)."""
     if flow_cell_design_id is not None:
         _plan(session, flow_cell_design_id)  # archived plans are not on the board: refused below
     elif experiment_id is not None:
-        _check_experiment_open(session.get_one(Q.experiment.select(id=experiment_id)))
+        experiment = session.get_one(Q.experiment.select(id=experiment_id))
+        _check_experiment_open(experiment, notes=origin == "experiment")
     else:
         raise exc.BadRequestException("Missing flow cell")
     board = plan_board.load(session)
@@ -773,7 +694,7 @@ def lane_pools(
 ):
     """Lane pools: put the flow cell's pools on lanes by hand or with an auto-assignment, each lane checked for
     barcode clashes. Nothing is written until saved."""
-    container = _lane_container(session, flow_cell_design_id, experiment_id)
+    container = _lane_container(session, flow_cell_design_id, experiment_id, origin)
     return _lane_pools(session, container, plan_lanes.current_lanes(container), changed=False, origin=origin)
 
 
@@ -787,7 +708,7 @@ def check_lane_pools(
     origin: LaneOrigin = Query("board"),
 ):
     """The lanes as changed in the form (or by an auto-assignment), checked again. Writes nothing."""
-    container = _lane_container(session, flow_cell_design_id, experiment_id)
+    container = _lane_container(session, flow_cell_design_id, experiment_id, origin)
     form = _form(request)
     lanes = _posted_lanes(form)
     active = str(form.get("active_lane") or "")
@@ -813,7 +734,7 @@ def save_lane_pools(
     origin: LaneOrigin = Query("board"),
 ):
     """Save the lanes: real lanes for pools on the Draft experiment, planned lanes for the rest."""
-    container = _lane_container(session, flow_cell_design_id, experiment_id)
+    container = _lane_container(session, flow_cell_design_id, experiment_id, origin)
     lanes = _posted_lanes(_form(request))
     assignment = plan_lanes.check(session, container, lanes)
     result = plan_lanes.save(session, container, lanes)

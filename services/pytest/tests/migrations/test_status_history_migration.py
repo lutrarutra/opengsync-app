@@ -104,6 +104,7 @@ def _seed(db_name: str) -> dict:
 def _drop_status_history(connection: sa.Connection) -> None:
     for statement in drop_all_statements():
         connection.execute(sa.text(statement))
+    connection.execute(sa.text("DROP TABLE value_change"))  # later migration, refers to operation_run
     connection.execute(sa.text("DROP TABLE status_change"))
     connection.execute(sa.text("DROP TABLE operation_run"))
     connection.execute(sa.text("ALTER TABLE seq_request DROP COLUMN route_override"))

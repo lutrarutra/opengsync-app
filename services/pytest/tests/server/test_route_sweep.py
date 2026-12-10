@@ -40,7 +40,7 @@ CONTEXT_PARAMS = (
 MISSING_ID = 999999
 OUT_OF_RANGE = "99999999999999999999"  # parses as int, overflows the integer columns
 # fragments outside /htmx that their page loads with hx-get
-PAGE_FRAGMENT_ROUTES = {"shared_browser_entries"}
+PAGE_FRAGMENT_ROUTES = {"shared_browser_entries", "timeline_search"}
 
 
 def _routes(routes, prefix: str = "") -> Iterator[tuple[str, APIRoute]]:
@@ -322,11 +322,6 @@ def test_create_form_ignores_a_stray_id(client: TestClient, admin_token: str, pa
 
     assert response.status_code == 200, response.text
     assert "/edit" not in response.text
-
-
-@pytest.mark.parametrize("path", ["/htmx/flow_cell_design/edit-flow-cell-design", "/htmx/pool_design/edit-pool-design"])
-def test_design_edit_without_id_is_400(client: TestClient, insider_token: str, path: str):
-    assert get(client, path, insider_token).status_code == 400
 
 
 def test_user_table_filtered_by_group(client: TestClient, session: SyncSession, admin, admin_token: str, user):

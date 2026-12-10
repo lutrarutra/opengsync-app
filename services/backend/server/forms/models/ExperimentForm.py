@@ -39,6 +39,7 @@ class ExperimentForm(HTMXForm):
         self._context["flow_cell_design"] = flow_cell_design
         self._context["open_plans"] = []
         self._context["plan_workflow"] = plan_board.plan_workflow
+        self._context["plan_experiment_blocker"] = plan_board.experiment_blocker
         if experiment is None and form_type == "edit":
             raise ValueError("Experiment must be provided for edit form.")
         elif experiment is not None and form_type == "create":
@@ -75,6 +76,8 @@ class ExperimentForm(HTMXForm):
                 flow_cell_design = session.get_one(Q.flow_cell_design.select(id=flow_cell_design_id))
                 if flow_cell_design.experiment_id is not None:
                     raise exc.BadRequestException(f"{flow_cell_design.name} is already an experiment")
+                if (blocker := plan_board.experiment_blocker(flow_cell_design)) is not None:
+                    raise exc.BadRequestException(f"{flow_cell_design.name} cannot become an experiment yet: {blocker}")
             form = ExperimentForm(form_type=form_type, experiment=experiment, flow_cell_design=flow_cell_design)
             if form_type == "create":
                 form._context["open_plans"] = plan_board.open_plans(session)
@@ -202,8 +205,9 @@ class ExperimentForm(HTMXForm):
                 ), flush=True)
 
             if (plan := form.flow_cell_design) is not None:
-                # the plan stays attached; its LIMS pools are added as "Select pools" would (separate lanes:
-                # also on their planned lanes, as on the experiment page); the others stay planned on it
+                # the plan stays attached (locked on the board from now on); its pools, all LIMS pools (checked when
+                # the form was opened), are added as "Select pools" would (separate lanes: also on their planned
+                # lanes, as on the experiment page)
                 plan.experiment_id = experiment.id
                 plan.shared_lanes = workflow.combined_lanes
                 plan.stored_flow_cell_type = workflow.flow_cell_type

@@ -9,14 +9,17 @@ The calendar shows one view at a time, each loaded when first picked:
 - pools: open work on pools: those not on an experiment, then experiments not sequenced yet (Draft, Loaded,
   Sequencing) with their pools;
 - samples: library prep still to do, one row per raw-samples request with libraries not in a pool yet;
-- preps: one row per lab prep, grouped by prep type: those still preparing, and those with events in the dates
-  asked for (the prep, its pools' QC, its libraries' sequencing);
-- projects: one row per project (not archived) with any event in the dates asked for.
+- preps: one row per lab prep (the prep, its pools' QC, its libraries' sequencing): those preparing by prep type
+  (QC preps, which only quality-control QC-only libraries, in a group of their own),
+  the closed ones (completed, archived) in one folded group;
+- projects: one row per open project (Processing, Sequenced), grouped: Sequenced (recently), Open (not sequenced
+  yet), and Stale (sequenced long ago without their data released, or idle).
 Small events, one marker per kind and day on the rows showing their record: comments (on requests, experiments,
 lab preps; planning board notes; a pool's and a project's row show their requests'), files uploaded (with the
 Bioanalyzer reports of pools, libraries and lanes), QC values entered (value_change: Qubit, fragment sizes, lane QC
-and loading; only recorded since 2026-12) and checklist steps checked by hand (request review, experiment). Pools and samples come whole, with all their events, whatever dates are asked for ("ranged": false, so the calendar
-loads them once); preps and projects depend on the dates ("ranged": true, the calendar merges the rows of its answers)."""
+and loading; only recorded since 2026-12) and checklist steps checked by hand (request review, experiment). Every view comes whole, with all its events, whatever dates are asked for ("ranged": false, so the calendar loads it
+once; the calendar still merges the rows of "ranged" answers, should a view depend on the dates again).
+Each view can name its relevant events (EventType.relevant): the legend's switch shows only those, or all."""
 import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -27,12 +30,12 @@ from sqlalchemy import orm
 
 from opengsync_db import models, categories as C, localize
 
-from . import responses, plan_board
+from . import responses, plan_board, templates
 
 EventKind = Literal[
     "submitted", "delivery_planned", "accepted", "received", "prep", "pool_stored", "qc",
-    "created", "sequencing", "finished", "project_created", "project_sequenced", "released", "board", "comment",
-    "file", "measured", "checked",
+    "created", "sequencing", "finished", "qc_completed", "project_created", "project_sequenced", "released", "board", "comment",
+    "file", "measured", "checked", "samples_stored", "libraries_pooled", "prep_started", "prep_completed",
 ]
 
 
@@ -44,6 +47,9 @@ class EventType:
     """The views (VIEWS) that show it, for the legend."""
     small: bool = False
     """A small marker on the lower lane (comments, uploads, values, checks), not a step."""
+    relevant: tuple[str, ...] = ()
+    """The views where it is one of the few events that matter there: the legend's Relevant switch shows only those
+    (a view without any shows all)."""
 
 
 View = Literal["pools", "samples", "preps", "projects"]
@@ -54,17 +60,23 @@ EVENT_TYPES: dict[EventKind, EventType] = {
     "submitted": EventType("Request submitted", "point", ("pools", "samples", "projects")),
     "delivery_planned": EventType("Expected delivery", "point", ("pools", "samples", "projects")),
     "board": EventType("Put on the planning board", "point", ("pools",)),
-    "accepted": EventType("Request accepted", "point", ("pools", "samples", "projects")),
-    "received": EventType("Samples received", "point", ("pools", "samples", "projects")),
-    "prep": EventType("Library prep", "range", ("pools", "samples", "preps")),
+    "accepted": EventType("Request accepted", "point", ("pools", "samples", "projects"), relevant=("pools", "samples", "projects")),
+    "received": EventType("Samples received", "point", ("pools", "samples", "projects"), relevant=("pools",)),
+    "samples_stored": EventType("Samples stored", "point", ("samples",), relevant=("samples",)),
+    "prep": EventType("Library prep", "range", ("pools", "samples", "preps"), relevant=("pools", "samples", "preps")),
+    "prep_started": EventType("Prep started", "point", ("preps",), relevant=("preps",)),
+    "libraries_pooled": EventType("Libraries pooled", "point", ("samples", "preps"), relevant=("samples", "preps")),
+    "prep_completed": EventType("Prep completed", "point", ("preps",), relevant=("preps",)),
     "pool_stored": EventType("Pool stored", "point", ("pools",)),
     "qc": EventType("Pool QC / dilution", "point", ("pools", "preps")),
     "created": EventType("Experiment created", "point", ("pools",)),
-    "sequencing": EventType("Sequencing", "both", ("pools", "preps", "projects")),
+    "sequencing": EventType("Sequencing", "both", ("pools", "preps", "projects"), relevant=("pools", "preps", "projects")),
     "finished": EventType("Request finished", "point", ("pools", "samples", "projects")),
+    # a QC-only request is finished by completing its QC prep: for its project what sequencing is for the others
+    "qc_completed": EventType("QC completed", "point", ("projects",), relevant=("projects",)),
     "project_created": EventType("Project created", "point", ("projects",)),
-    "project_sequenced": EventType("Project sequenced", "point", ("projects",)),
-    "released": EventType("Data released", "point", ("projects",)),
+    "project_sequenced": EventType("Project sequenced", "point", ("projects",), relevant=("projects",)),
+    "released": EventType("Data released", "point", ("projects",), relevant=("projects",)),
     "comment": EventType("Comments", "point", ("pools", "samples", "preps", "projects"), small=True),
     "file": EventType("Files uploaded", "point", ("pools", "samples", "preps"), small=True),
     "measured": EventType("QC values entered", "point", ("pools", "samples", "preps"), small=True),
@@ -166,9 +178,13 @@ class Period:
     ongoing: bool
     opened: str
     closed: str | None = None
+    by: str | None = None
+    """The kind of the event that opened it (pools, raw-samples requests, experiments): the calendar shows that event
+    even when the legend's switch shows only relevant ones."""
 
     def as_json(self) -> dict:
-        return {"start": self.start.isoformat(), "end": self.end.isoformat(), "ongoing": self.ongoing, "opened": self.opened, "closed": self.closed}
+        return {"start": self.start.isoformat(), "end": self.end.isoformat(), "ongoing": self.ongoing, "opened": self.opened,
+                "closed": self.closed, "by": self.by}
 
 
 Mark = tuple[dt.datetime, bool, str, bool]
@@ -210,7 +226,7 @@ def _open_since(events: list["Event"], kinds: tuple[EventKind, ...], today: dt.d
         days = [e.start for e in events if e.kind == kind]
         if days:
             first = min(days)
-            return [Period(first, max(first, today), True, EVENT_TYPES[kind].label + (" (first)" if len(days) > 1 else ""))]
+            return [Period(first, max(first, today), True, EVENT_TYPES[kind].label + (" (first)" if len(days) > 1 else ""), by=kind)]
     return []
 
 
@@ -252,11 +268,63 @@ def _split_stale(rows: list["Row"], today: dt.date) -> tuple[list["Row"], list["
     return active, stale
 
 
-def _stale_group(view: str, rows: list["Row"], noun: str) -> "Group":
+def _stale_group(view: str, rows: list["Row"], noun: str, title: str = f"Stale: no activity for {STALE_DAYS} days",
+                 clear: str = "finish, archive or delete them to clear this list") -> "Group":
     return Group(
-        id=f"stale-{view}", title=f"Stale: no activity for {STALE_DAYS} days", url=None, noun=noun if view == "preps" else "",
-        sub=f"{_plural(len(rows), noun)} · finish, archive or delete them to clear this list", sort="", folded=True, rows=rows,
+        id=f"stale-{view}", title=title, url=None, noun=noun if view == "preps" else "",
+        sub=f"{_plural(len(rows), noun)} · {clear}", sort="", folded=True, rows=rows,
     )
+
+
+def _pooled(session: Any, owner: Any, ids: set[int]) -> dict[tuple[int, dt.date], set[int]]:
+    """Libraries changed to Pooled (status history, so since 2026-10-17) per owner (owner: Library.seq_request_id or
+    Library.lab_prep_id) and day."""
+    L, SC, R = models.Library, models.StatusChange, models.OperationRun
+    pooled: dict[tuple[int, dt.date], set[int]] = defaultdict(set)
+    for owner_id, library_id, ts in session.execute(
+        sa.select(owner, L.id, SC.timestamp_utc)
+        .join(SC, sa.and_(SC.entity_type == "library", SC.entity_id == L.id)).join(R, R.id == SC.run_id)
+        .where(owner.in_(ids), SC.to_status == C.LibraryStatus.POOLED.id, SC.from_status.isnot(None))
+        .where(SC.inferred.is_(False), R.inferred.is_(False), R.kind.not_in(NOT_REAL_RUNS))
+    ) if ids else []:
+        if (day := _day(ts)) is not None:
+            pooled[(owner_id, day)].add(library_id)
+    return pooled
+
+
+def _pooled_events(pooled: dict[tuple[int, dt.date], set[int]], owner_id: int, of: str, url: str, link: str, about: list[tuple[str, str]]) -> list[Event]:
+    """A "Libraries pooled" event per day for one owner (of: its name, in the title)."""
+    return [
+        _point("libraries_pooled", day, f" ({_plural(len(members), 'library')}, {of})", key=f"libraries_pooled|{of}|{day}", url=url, link=link,
+               details=about + [("Libraries pooled", _plural(len(members), "library"))])
+        for (owner, day), members in sorted(pooled.items()) if owner == owner_id
+    ]
+
+
+def _status_badge(status: Any) -> str:
+    """The status pill of the tables (components/status_badge.jinja2), same colours, as HTML."""
+    return str(getattr(templates.j2.env.get_template("components/status_badge.jinja2").module, "status_badge")(status)).strip()
+
+
+def _last_sequenced(events: list["Event"]) -> dt.date | None:
+    """A project's latest sequencing event: set to Sequenced, or one of its experiments' runs completed."""
+    return max([e.start for e in events if e.kind == "project_sequenced"]
+               + [e.end for e in events if e.kind == "sequencing" and not e.ongoing and e.end is not None], default=None)
+
+
+def _library_types(libraries: list) -> list[dict]:
+    """Libraries (with .type and .mux_type) counted by type and multiplexing, the most first."""
+    counts: dict[tuple, int] = defaultdict(int)
+    for lib in libraries:
+        counts[(lib.type, lib.mux_type)] += 1
+    return [
+        {"type": t.abbreviation, "type_label": t.label, "mux": m.abbreviation if m else None, "mux_label": m.label if m else None, "n": n}
+        for (t, m), n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0][0].label))
+    ]
+
+
+def _listed(items: list[str], n: int = 6) -> str:
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
 
 
 @dataclass
@@ -426,11 +494,26 @@ class Row:
     sort: str = ""
     activity: dt.date | None = None
     """Latest activity besides its events (status changes, files, board notes); see _last_activity."""
-    """Order among the group's rows when they come from several answers (projects: latest event first)."""
+    identifier: str | None = None
+    """Shown apart, before the title (projects: BSA_1139)."""
+    status: str | None = None
+    """Its status pill (HTML, _status_badge), before the details line and in its card's head."""
+    card: list[tuple[str, str]] | None = None
+    """What its name's hover card lists (projects: status, people, when opened, samples, libraries, ...)."""
+    library_types: list[dict] | None = None
+    """Its libraries by type and multiplexing, for the card's pills as in the library tables: {type, type_label, mux,
+    mux_label, n}, the most first."""
+    assignees: list[dict] | None = None
+    """Who is assigned (projects): {id, name, initials}; None: nobody can be."""
+    assign_url: str | None = None
+    """The URLs (un)assigning the user asking (the project routes the dashboard uses too)."""
+    unassign_url: str | None = None
 
     def as_json(self, today: dt.date) -> dict:
         return {
-            "id": self.id, "title": self.title, "url": self.url, "sub": self.sub,
+            "id": self.id, "title": self.title, "url": self.url, "sub": self.sub, "identifier": self.identifier, "status": self.status,
+            "card": [[k, v] for k, v in self.card if v] if self.card is not None else None, "library_types": self.library_types,
+            "assignees": self.assignees, "assign_url": self.assign_url, "unassign_url": self.unassign_url,
             "num_libraries": self.num_libraries, "num_prepared": self.num_prepared, "customer_pool": self.customer_pool,
             "pool_type": self.pool_type, "sort": self.sort, "note": "", "late": False, "events": [e.as_json(today) for e in sorted(self.events, key=lambda e: e.start)],
             "periods": [p.as_json() for p in self.periods],
@@ -518,9 +601,11 @@ OPEN_PROJECT = (C.ProjectStatus.PROCESSING, C.ProjectStatus.SEQUENCED)
 
 
 class _Loader:
-    def __init__(self, session: Any, today: dt.date):
+    def __init__(self, session: Any, today: dt.date, user_id: int | None = None):
         self.session = session
         self.today = today
+        self.user_id = user_id
+        """The user asking: project rows come with the URLs (un)assigning them."""
 
     def small_events(self, url_of: dict[int, tuple[str, str, str]], files_tab: tuple[str, str] | None = None,
                      **notes: dict[int, list[Note]]) -> dict[int, list[Event]]:
@@ -537,13 +622,41 @@ class _Loader:
                     events[owner] += _small_events(cast(EventKind, kind), owner_notes, on, url, link)
         return events
 
+    def request_batches(self, requests: list[models.SeqRequest]) -> dict[int, list[Event]]:
+        """Per request, a day's batch of its samples stored (their stored time) and of its libraries pooled (changes
+        to Pooled in the status history, so only since 2026-10-17), with how many."""
+        session, ids = self.session, {r.id for r in requests}
+        S, SL, L = models.Sample, models.links.SampleLibraryLink, models.Library
+        stored: dict[tuple[int, dt.date], set[int]] = defaultdict(set)
+        for request_id, sample_id, ts in session.execute(
+            sa.select(L.seq_request_id, S.id, S.timestamp_stored_utc).distinct()
+            .join(SL, SL.sample_id == S.id).join(L, L.id == SL.library_id)
+            .where(L.seq_request_id.in_(ids), S.timestamp_stored_utc.isnot(None))
+        ):
+            if (day := _day(ts)) is not None:
+                stored[(request_id, day)].add(sample_id)
+        pooled = _pooled(session, L.seq_request_id, ids)
+        by_id = {r.id: r for r in requests}
+        events: dict[int, list[Event]] = defaultdict(list)
+        for kind, batches, noun in (("samples_stored", stored, "sample"), ("libraries_pooled", pooled, "library")):
+            for (request_id, day), members in sorted(batches.items()):
+                request = by_id[request_id]
+                events[request_id].append(_point(
+                    cast(EventKind, kind), day, f" ({_plural(len(members), noun)}, {request.identifier})", key=f"{kind}|{request_id}|{day}",
+                    url=str(responses.url_for("seq_request_page", seq_request_id=request_id)), link="Open request",
+                    details=[("Request", f"{request.identifier} {request.name}"), (EVENT_TYPES[cast(EventKind, kind)].label, _plural(len(members), noun))],
+                ))
+        return events
+
     def request_extras(self, requests: list[models.SeqRequest]) -> dict[int, list[Event]]:
-        """Files, checklist steps and the measured values of their samples and libraries, per request."""
+        """Files, checklist steps and the measured values of their samples and libraries, and the batches of samples
+        stored and libraries pooled (request_batches), per request."""
         if not requests:
             return {}
         session, ids = self.session, {r.id for r in requests}
         MF, L, S, SL = models.MediaFile, models.Library, models.Sample, models.links.SampleLibraryLink
-        return self.small_events(
+        batches = self.request_batches(requests)
+        small = self.small_events(
             {r.id: (r.identifier, str(responses.url_for("seq_request_page", seq_request_id=r.id)), "Open request") for r in requests},
             files_tab=("seq_request-files-tab", "Open the files of request"),
             file=_file_notes(session, sa.select(MF.seq_request_id, MF.id).where(MF.seq_request_id.in_(ids))),
@@ -554,6 +667,7 @@ class _Loader:
                 _value_notes(session, "library", sa.select(L.id, L.seq_request_id, L.name).where(L.seq_request_id.in_(ids)), "library"),
             ),
         )
+        return {r: small.get(r, []) + batches.get(r, []) for r in ids}
 
     def experiment_extras(self, experiments: list[models.Experiment]) -> dict[int, list[Event]]:
         """Files (lane pooling table, loading checklist, QC reports; lanes' Bioanalyzer reports), checklist steps
@@ -610,7 +724,8 @@ class _Loader:
         session = self.session
         pool_ids = {p.id for p in pools}
         libraries = session.execute(
-            sa.select(models.Library.pool_id, models.Library.status, models.Library.lab_prep_id, models.Library.seq_request_id)
+            sa.select(models.Library.pool_id, models.Library.status, models.Library.lab_prep_id, models.Library.seq_request_id,
+                      models.Library.type, models.Library.mux_type)
             .where(models.Library.pool_id.in_(pool_ids))
         ).all() if pool_ids else []
         by_pool: dict[int, list] = defaultdict(list)
@@ -628,7 +743,8 @@ class _Loader:
         preps = {p.id: p for p in session.scalars(sa.select(models.LabPrep).where(models.LabPrep.id.in_(prep_ids)))} if prep_ids else {}
         prep_times = _status_times(session, "lab_prep", prep_ids)
         pool_changed: dict[int, dt.date] = {}
-        for (pool_id, _), day in _status_times(session, "pool", pool_ids).items():
+        pool_times = _status_times(session, "pool", pool_ids)
+        for (pool_id, _), day in pool_times.items():
             pool_changed[pool_id] = max(day, pool_changed.get(pool_id, day))
         D, U = models.PoolDilution, models.User
         dilutions: dict[int, list] = defaultdict(list)
@@ -638,6 +754,23 @@ class _Loader:
                 .outerjoin(U, U.id == D.operator_id).where(D.pool_id.in_(pool_ids)).order_by(D.timestamp_utc)
             ):
                 dilutions[d.pool_id].append(d)
+
+        # for the name's hover card: people, the request's group and assignees, experiments, the pools cloned from
+        user_ids = {p.owner_id for p in pools} | {r.requestor_id for r in requests.values()}
+        people = {u.id: u.name for u in session.scalars(sa.select(U).where(U.id.in_(user_ids)))} if user_ids else {}
+        group_ids = {r.group_id for r in requests.values() if r.group_id}
+        group_names = dict(session.execute(sa.select(models.Group.id, models.Group.name).where(models.Group.id.in_(group_ids))).all()) if group_ids else {}
+        RAL = models.links.SeqRequestAssigneeLink
+        request_assignees: dict[int, list[str]] = defaultdict(list)
+        for request_id, first, last in session.execute(
+            sa.select(RAL.seq_request_id, U.first_name, U.last_name).join(U, U.id == RAL.user_id)
+            .where(RAL.seq_request_id.in_(set(requests))).order_by(U.first_name, U.last_name)
+        ) if requests else []:
+            request_assignees[request_id].append(f"{first} {last}")
+        experiment_ids = {p.experiment_id for p in pools if p.experiment_id}
+        experiments = {e.id: e for e in session.scalars(sa.select(models.Experiment).where(models.Experiment.id.in_(experiment_ids)))} if experiment_ids else {}
+        original_ids = {p.original_pool_id for p in pools if p.original_pool_id}
+        originals = dict(session.execute(sa.select(models.Pool.id, models.Pool.name).where(models.Pool.id.in_(original_ids))).all()) if original_ids else {}
 
         extras = self.pool_extras(pools)
         rows = []
@@ -654,8 +787,9 @@ class _Loader:
                 id=f"pool-{pool.id}", title=pool.name, url=str(responses.url_for("pool_page", pool_id=pool.id)),
                 sub=" · ".join(filter(None, [
                     request.identifier if request else (f"{len(lib_requests)} requests" if lib_requests else None),
-                    _reads(pool.num_m_reads_requested), pool.status.label,
+                    _reads(pool.num_m_reads_requested),
                 ])),
+                status=_status_badge(pool.status),
                 num_libraries=len(libs), num_prepared=sum(1 for lib in libs if lib.status in PREPARED), customer_pool=customer_pool,
                 activity=pool_changed.get(pool.id),
             )
@@ -681,6 +815,33 @@ class _Loader:
                         ("By", _user(d.first_name, d.last_name)),
                     ]))
             row.events += extras.get(pool.id, [])
+            experiment = experiments.get(pool.experiment_id) if pool.experiment_id else None
+            last_dilution = dilutions[pool.id][-1] if dilutions.get(pool.id) else None
+            molarity = pool.molarity
+            row.card = [
+                ("Status", pool.status.label),
+                ("Type", pool.type.label + (" (made by the customer)" if customer_pool and pool.type != C.PoolType.EXTERNAL else "")),
+                ("Request", f"{request.identifier} {request.name}" if request else _listed(sorted(
+                    (requests[r].identifier for r in lib_requests if r in requests), reverse=True))),
+                ("Requestor", people.get(request.requestor_id, "") if request else ""),
+                ("Group", group_names.get(request.group_id, "") if request and request.group_id else ""),
+                ("Request assigned", ", ".join(request_assignees.get(request.id, [])) or "nobody yet" if request else ""),
+                ("Owner", people.get(pool.owner_id, "")),
+                ("Reads requested", _reads(pool.num_m_reads_requested)),
+                ("Libraries", f"{len(libs)} ({row.num_prepared} prepared)" if libs and not customer_pool else str(len(libs))),
+                ("Lab preps", _listed(sorted({preps[lib.lab_prep_id].name for lib in libs if lib.lab_prep_id in preps}))),
+                ("Stored", f"{_short(day)} {day.year}" if (day := stored or pool_times.get((pool.id, C.PoolStatus.STORED.id)))
+                 else "date not recorded" if pool.status in (C.PoolStatus.STORED, C.PoolStatus.SEQUENCED, C.PoolStatus.ARCHIVED, C.PoolStatus.REPOOLED) else "not yet"),
+                ("Qubit", f"{pool.qubit_concentration:g} ng/µl" if pool.qubit_concentration is not None else ""),
+                ("Fragment size", f"{pool.avg_fragment_size} bp" if pool.avg_fragment_size else ""),
+                ("Molarity", f"{molarity:.2f} nM" + {"cemm-red": " · out of range", "cemm-yellow": " · borderline"}.get(pool.molarity_color_class, "")
+                 if molarity is not None else ""),
+                ("QC dilutions", f"{len(dilutions[pool.id])}, the last {last_dilution.identifier} on {_short(_day(last_dilution.timestamp_utc) or self.today)}"
+                 if last_dilution else ""),
+                ("Experiment", f"{experiment.name} ({experiment.status.label})" if experiment else ""),
+                ("Clone of", originals.get(pool.original_pool_id, "") if pool.original_pool_id else ""),
+            ]
+            row.library_types = _library_types(libs)
             rows.append(row)
         return rows
 
@@ -699,7 +860,8 @@ class _Loader:
             if (day := _day(event.timestamp_utc)) is not None:
                 events.append(_point("delivery_planned", day, f" ({request.identifier})", url=url, link="Open request", key=f"delivery|{key}",
                                      details=details + [("Event", event.title), ("Note", event.note or "")]))
-        for kind, status in (("accepted", C.SeqRequestStatus.ACCEPTED), ("received", C.SeqRequestStatus.SAMPLES_RECEIVED), ("finished", C.SeqRequestStatus.FINISHED)):
+        finished: EventKind = "qc_completed" if request.submission_type == C.SubmissionType.QC_ONLY else "finished"
+        for kind, status in (("accepted", C.SeqRequestStatus.ACCEPTED), ("received", C.SeqRequestStatus.SAMPLES_RECEIVED), (finished, C.SeqRequestStatus.FINISHED)):
             if (day := times.get((request.id, status.id))) is not None:
                 events.append(_point(kind, day, f" ({request.identifier})", key=f"{kind}|{key}", **common))
         return events
@@ -897,7 +1059,7 @@ class _Loader:
                 row = Row(
                     id=f"request-{request.id}", title=f"{request.identifier} {request.name}"[:80],
                     url=str(responses.url_for("seq_request_page", seq_request_id=request.id)),
-                    sub=f"{len(libs)} libraries not in a pool · {request.status.label}",
+                    sub=f"{_plural(len(libs), 'library')} not in a pool", status=_status_badge(request.status),
                     num_libraries=len(libs), num_prepared=sum(1 for lib in libs if lib.status in PREPARED), customer_pool=False,
                     events=self.request_events(request, times, delivery) + self.request_comments(request, notes) + extras.get(request.id, []),
                 )
@@ -927,9 +1089,16 @@ class _Loader:
         times = _status_times(session, "lab_prep", prep_ids)
         notes = _notes(session, models.Comment, models.Comment.lab_prep_id, prep_ids)
         extras = self.prep_extras(preps)
+        # its first and last file upload (before the status history, the prep's dates): its own files and the
+        # Bioanalyzer reports of its libraries and pools
+        MF = models.MediaFile
+        uploads = sa.union_all(
+            sa.select(MF.lab_prep_id.label("prep_id"), MF.timestamp_utc).where(MF.lab_prep_id.in_(prep_ids)),
+            sa.select(L.lab_prep_id, MF.timestamp_utc).join(MF, MF.id == L.ba_report_id).where(L.lab_prep_id.in_(prep_ids)),
+            sa.select(P.lab_prep_id, MF.timestamp_utc).join(MF, MF.id == P.ba_report_id).where(P.lab_prep_id.in_(prep_ids)),
+        ).subquery()
         files = {prep_id: (_day(first), _day(last)) for prep_id, first, last in session.execute(
-            sa.select(models.MediaFile.lab_prep_id, sa.func.min(models.MediaFile.timestamp_utc), sa.func.max(models.MediaFile.timestamp_utc))
-            .where(models.MediaFile.lab_prep_id.in_(prep_ids)).group_by(models.MediaFile.lab_prep_id)
+            sa.select(uploads.c.prep_id, sa.func.min(uploads.c.timestamp_utc), sa.func.max(uploads.c.timestamp_utc)).group_by(uploads.c.prep_id)
         )}
         pools = {pool.id: pool for pool in session.execute(sa.select(P.id, P.name, P.lab_prep_id).where(P.lab_prep_id.in_(prep_ids)))}
         dilutions: dict[int, list] = defaultdict(list)
@@ -943,6 +1112,7 @@ class _Loader:
         experiments = {e.id: e for e in session.scalars(sa.select(models.Experiment).where(models.Experiment.id.in_(experiment_ids)))} if experiment_ids else {}
         experiment_times = _status_times(session, "experiment", experiment_ids)
         runs = {r.experiment_name: r for r in session.scalars(sa.select(models.SeqRun).where(models.SeqRun.experiment_name.in_({e.name for e in experiments.values()})))} if experiments else {}
+        pooled = _pooled(session, L.lab_prep_id, prep_ids)
 
         rows: list[tuple[C.LabChecklistType, Row]] = []
         for prep in preps:
@@ -951,6 +1121,12 @@ class _Loader:
             events: list[Event] = []
             if (event := self.prep_event(prep, times, libs, files, of="this prep")) is not None:
                 events.append(event)
+                # its ends as steps of their own: started, and completed unless still preparing
+                about = [("Lab prep", prep.name)] + [d for d in event.details if d[0] in ("Libraries here", "Dates")]
+                events.append(_point("prep_started", event.start, f" ({prep.name})", key=f"prep_started|{prep.id}", url=url, link="Open lab prep", details=about))
+                if not event.ongoing and event.end is not None:
+                    events.append(_point("prep_completed", event.end, f" ({prep.name})", key=f"prep_completed|{prep.id}", url=url, link="Open lab prep", details=about))
+            events += _pooled_events(pooled, prep.id, prep.name, url, "Open lab prep", [("Lab prep", prep.name)])
             events += _comment_events(notes.get(prep.id, []), prep.name, url, "Open lab prep") + extras.get(prep.id, [])
             for d in dilutions.get(prep.id, []):
                 if (day := _day(d.timestamp_utc)) is not None:
@@ -975,33 +1151,52 @@ class _Loader:
             prepared = sum(1 for lib in libs if lib.status in PREPARED)
             rows.append((prep.checklist_type, Row(
                 id=f"prep-{prep.id}", title=prep.name, url=url,
-                sub=" · ".join([prep.service_type.label, prep.status.label]),
+                sub=prep.service_type.label, status=_status_badge(prep.status),
                 num_libraries=len(libs), num_prepared=prepared, customer_pool=False, events=events, activity=activity, periods=periods,
                 # preparing first, then the latest activity first
                 sort=("1|" if preparing else "0|") + max(((e.end or e.start) for e in events), default=self.today).isoformat(),
             )))
         return rows
 
-    def prep_groups(self, a: dt.date, b: dt.date) -> list[Group]:
-        """Lab preps by prep type: those preparing, and those with events between a and b."""
-        by_type: dict[C.LabChecklistType, list[Row]] = defaultdict(list)
-        for checklist_type, row in self.prep_rows(list(self.session.scalars(sa.select(models.LabPrep).order_by(models.LabPrep.id))), a, b):
-            by_type[checklist_type].append(row)
+    def prep_groups(self) -> list[Group]:
+        """Lab preps still preparing, by prep type, QC preps (any checklist) in a group of their own (those idle for
+        STALE_DAYS in a Stale group), then the closed ones (completed, archived) in one group of their own, folded,
+        the latest finished first."""
+        by_type: dict[C.LabChecklistType | None, list[Row]] = defaultdict(list)   # None: QC preps
+        closed: list[Row] = []
+        preps = list(self.session.scalars(sa.select(models.LabPrep).order_by(models.LabPrep.id)))
+        qc = {f"prep-{prep.id}" for prep in preps if prep.is_qc}
+        for checklist_type, row in self.prep_rows(preps):
+            if row.sort.startswith("1|"):
+                by_type[None if row.id in qc else checklist_type].append(row)
+            else:
+                if row.id not in qc:   # a QC prep's sub already says Quality Control
+                    row.sub = f"{checklist_type.label} · {row.sub}"   # not under its type's group
+                # the latest finished first: the end of its prep bar (marked completed)
+                done = max(((e.end or e.start) for e in row.events if e.kind == "prep"), default=None)
+                row.sort = f"0|{done.isoformat() if done else ''}"
+                closed.append(row)
         groups = []
         stale: list[Row] = []
-        for checklist_type in sorted(by_type, key=lambda t: t.id):
-            # preps still preparing with no activity for a while: stale (finished ones are history, not dead ends)
-            preparing, stale_here = _split_stale([r for r in by_type[checklist_type] if r.sort.startswith("1|")], self.today)
+        for checklist_type in sorted(by_type, key=lambda t: (t is None, t.id if t is not None else 0)):
+            preparing, stale_here = _split_stale(by_type[checklist_type], self.today)
             stale += stale_here
-            rows = sorted(preparing + [r for r in by_type[checklist_type] if not r.sort.startswith("1|")], key=lambda r: r.sort, reverse=True)
-            if not rows:
+            if not preparing:
                 continue
+            rows = sorted(preparing, key=lambda r: r.sort, reverse=True)
             groups.append(Group(
-                id=f"prep-type-{checklist_type.id}", title=checklist_type.label, url=None, noun="prep",
-                sub=f"{_plural(len(rows), 'prep')} · {sum(r.num_libraries for r in rows)} libraries", sort="", rows=rows,
+                id=f"prep-type-{checklist_type.id}" if checklist_type is not None else "prep-qc",
+                title=checklist_type.label if checklist_type is not None else C.ServiceType.QC.label, url=None, noun="prep",
+                sub=f"{_plural(len(rows), 'prep')} · {_plural(sum(r.num_libraries for r in rows), 'library')}", sort="", rows=rows,
             ))
         if stale:
             groups.append(_stale_group("preps", sorted(stale, key=lambda r: r.sort, reverse=True), "prep"))
+        if closed:
+            groups.append(Group(
+                id="preps-closed", title="Completed", url=None, noun="prep", folded=True,
+                sub=f"{_plural(len(closed), 'prep')} · all prep types, the latest finished first", sort="",
+                rows=sorted(closed, key=lambda r: r.sort, reverse=True),
+            ))
         return groups
 
     def prep_periods(self, prep: models.LabPrep, events: list[Event]) -> list[Period]:
@@ -1012,16 +1207,50 @@ class _Loader:
             return []
         start, end = prep_event.start, prep_event.end or prep_event.start
         if prep.status == C.PrepStatus.PREPARING:
-            return [Period(start, max(start, self.today), True, "Prep started")]
+            return [Period(start, max(start, self.today), True, "Prep started", by="prep_started")]
         from_files = any(label == "Dates" for label, _ in prep_event.details)
-        return [Period(start, max(start, end), False, "Prep started", "Marked completed" + (" (date from its last file upload)" if from_files else ""))]
+        return [Period(start, max(start, end), False, "Prep started", "Marked completed" + (" (date from its last file upload)" if from_files else ""), by="prep_started")]
 
-    def project_group(self, a: dt.date, b: dt.date) -> Group:
-        """Projects (not archived) with any event between a and b."""
-        projects = list(self.session.scalars(sa.select(models.Project).where(models.Project.status != C.ProjectStatus.ARCHIVED)))
-        rows = self.project_rows(projects, a, b)
-        rows.sort(key=lambda r: r.sort, reverse=True)
-        return Group(id="projects", title="Projects", url=None, sub=f"{len(rows)} projects", sort="", headless=True, rows=rows)
+    def project_groups(self) -> list[Group]:
+        """Open projects (Processing, Sequenced) in three groups:
+        - Sequenced: status Sequenced, sequenced within STALE_DAYS (its latest sequencing event: the change to
+          Sequenced or a run completed), the most recently sequenced first: data to process and release;
+        - Open, not sequenced yet: Processing, with activity within STALE_DAYS, the latest activity first;
+        - Stale (folded): those Sequenced longer ago (or since a date not recorded) without their data released, and
+          those Processing with no activity for as long, the most recently sequenced first."""
+        projects = list(self.session.scalars(sa.select(models.Project).where(models.Project.status.in_(OPEN_PROJECT))))
+        status = {f"project-{p.id}": p.status for p in projects}
+        sequenced_rows, open_rows, stale = [], [], []
+        for row in self.project_rows(projects):
+            sequenced = _last_sequenced(row.events)
+            last = _last_activity(row, self.today)
+            row.sort = f"1|{sequenced.isoformat()}" if sequenced else f"0|{last or ''}"
+            if status[row.id] != C.ProjectStatus.SEQUENCED:
+                still, _ = _split_stale([row], self.today)
+                if still:
+                    row.sort = (last or self.today).isoformat()
+                    open_rows.append(row)
+                else:
+                    stale.append(row)
+            elif sequenced is not None and (self.today - sequenced).days < STALE_DAYS:
+                sequenced_rows.append(row)
+            else:
+                row.sub = " · ".join([row.sub, f"sequenced {_short(sequenced)} {sequenced.year}" if sequenced else "sequenced, date not recorded"])
+                stale.append(row)
+        groups = []
+        for id_, title, sub, rows in (
+            ("projects-sequenced", "Sequenced", "data to process and release, the most recently sequenced first", sequenced_rows),
+            ("projects-open", "Open, not sequenced yet", "the latest activity first", open_rows),
+        ):
+            if rows:
+                groups.append(Group(id=id_, title=title, url=None, sub=f"{_plural(len(rows), 'project')} · {sub}", sort="",
+                                    rows=sorted(rows, key=lambda r: r.sort, reverse=True)))
+        if stale:
+            groups.append(_stale_group(
+                "projects", sorted(stale, key=lambda r: r.sort, reverse=True), "project",
+                title=f"Stale: sequenced {STALE_DAYS}+ days ago or idle, data not released", clear="release (Delivered) or archive them to clear this list",
+            ))
+        return groups
 
     def project_rows(self, projects: list[models.Project], a: dt.date | None = None, b: dt.date | None = None) -> list[Row]:
         """A row per project: project created, its requests' events, a sequencing bar per experiment with its
@@ -1053,6 +1282,24 @@ class _Loader:
         runs = {r.experiment_name: r for r in session.scalars(sa.select(models.SeqRun).where(models.SeqRun.experiment_name.in_({e.name for e in experiments.values()})))} if experiments else {}
         project_history = _status_history(session, "project", ids, baseline=True)
         request_history = _status_history(session, "seq_request", all_requests)
+        # for the name's hover card and the assignees
+        U, PAL = models.User, models.links.ProjectAssigneeLink
+        people = {u.id: u for u in session.scalars(sa.select(U).where(U.id.in_({p.owner_id for p in projects})))} if projects else {}
+        group_names = dict(session.execute(sa.select(models.Group.id, models.Group.name).where(
+            models.Group.id.in_({p.group_id for p in projects if p.group_id}))).all()) if any(p.group_id for p in projects) else {}
+        assignees: dict[int, list[dict]] = defaultdict(list)
+        for project_id, user_id, first, last in session.execute(
+            sa.select(PAL.project_id, U.id, U.first_name, U.last_name).join(U, U.id == PAL.user_id)
+            .where(PAL.project_id.in_(ids)).order_by(U.first_name, U.last_name)
+        ) if ids else []:
+            assignees[project_id].append({"id": user_id, "name": f"{first} {last}", "initials": first[:1] + last[:1]})
+        num_samples = dict(session.execute(sa.select(S.project_id, sa.func.count(S.id)).where(S.project_id.in_(ids)).group_by(S.project_id)).all()) if ids else {}
+        libraries: dict[int, list] = defaultdict(list)
+        for lib in session.execute(
+            sa.select(S.project_id, L.id, L.type, L.mux_type, L.status).distinct()
+            .join(SL, SL.sample_id == S.id).join(L, L.id == SL.library_id).where(S.project_id.in_(ids))
+        ) if ids else []:
+            libraries[lib.project_id].append(lib)
         ST = models.ShareToken
         tokens = {t.uuid: t for t in session.scalars(
             sa.select(ST).where(ST.uuid.in_({p.share_token_uuid for p in projects if p.share_token_uuid}))
@@ -1118,17 +1365,40 @@ class _Loader:
                     marks.append((ts, False, "Data released", False))
                 elif to_status == C.ProjectStatus.ARCHIVED.id:
                     marks.append((ts, False, "Archived", False))
-            if token is not None:
+            # a share link closes the project unless it is still open (data shared while it is still worked on)
+            if token is not None and project.status not in OPEN_PROJECT:
                 marks.append((token.created_utc, False, "Data released (share link)", False))
             event_days = [d for e in events if e.kind not in NOTE_KINDS for d in (e.start, e.end) if d is not None]
             periods = _periods(marks, project.status in OPEN_PROJECT, self.today, event_days)
             if a is not None and b is not None and not any(e.start <= b and (e.end or e.start) >= a for e in events):
                 continue
+            libs = libraries.get(project.id, [])
+            owner = people.get(project.owner_id)
+            sequenced = _last_sequenced(events)
+            released_days = [e.start for e in events if e.kind == "released"]
+            card = [
+                ("Status", project.status.label),
+                ("Owner", owner.name if owner else ""),
+                ("Group", group_names.get(project.group_id, "") if project.group_id else ""),
+                ("Created", f"{_short(created)} {created.year}" if created else ""),
+                ("First opened", f"{_short(periods[0].start)} {periods[0].start.year} · {periods[0].opened}" if periods else "not yet"),
+                ("Last opened", f"{_short(periods[-1].start)} {periods[-1].start.year} · {periods[-1].opened}" if len(periods) > 1 else ""),
+                ("Last sequenced", f"{_short(sequenced)} {sequenced.year}" if sequenced else "not yet"),
+                ("Data released", f"{_short(max(released_days))} {max(released_days).year}" if released_days else ""),
+                ("Samples", str(num_samples.get(project.id, 0))),
+                ("Libraries", f"{len(libs)} ({sum(1 for lib in libs if lib.status in PREPARED)} prepared)" if libs else "0"),
+                ("Requests", _listed(sorted((requests[r].identifier for r in request_ids.get(project.id, ()) if r in requests), reverse=True))),
+                ("Experiments", _listed(sorted((experiments[e].name for e in experiment_ids.get(project.id, ()) if e in experiments), reverse=True))),
+                ("Description", _clip(project.description or "", 140)),
+            ]
             rows.append(Row(
                 id=f"project-{project.id}", title=name, url=url,
-                sub=f"{project.status.label} · {_plural(n_requests, 'request')} · {_plural(n_experiments, 'experiment')}",
+                sub=f"{_plural(n_requests, 'request')} · {_plural(n_experiments, 'experiment')}", status=_status_badge(project.status),
                 num_libraries=0, num_prepared=0, customer_pool=False, events=events, periods=periods,
                 sort=max((e.end or e.start) for e in events).isoformat() if events else "",
+                identifier=project.identifier, card=card, assignees=assignees.get(project.id, []), library_types=_library_types(libs),
+                assign_url=str(responses.url_for("add_project_assignee", project_id=project.id)) if self.user_id is not None else None,
+                unassign_url=str(responses.url_for("remove_project_assignee", project_id=project.id, assignee_id=self.user_id)) if self.user_id is not None else None,
             ))
         return rows
 
@@ -1227,12 +1497,12 @@ class _Loader:
         return rows
 
 
-def show(session: Any, refs: list[tuple[ShowKind, int]], today: dt.date | None = None) -> dict:
+def show(session: Any, refs: list[tuple[ShowKind, int]], today: dt.date | None = None, user_id: int | None = None) -> dict:
     """Chosen records, one row each in the order asked, with all their events whatever their dates, status or
     staleness: for "show in timeline" on a record's page (and, later, search results). Like a view's answer, plus
     a label (what kind), the title and the days its rows span (null: no events)."""
     today = today or dt.date.today()
-    loader = _Loader(session, today)
+    loader = _Loader(session, today, user_id)
     by_kind: dict[ShowKind, set[int]] = defaultdict(set)
     for kind, id in refs:
         by_kind[kind].add(id)
@@ -1247,10 +1517,11 @@ def show(session: Any, refs: list[tuple[ShowKind, int]], today: dt.date | None =
         "today": today.isoformat(), "groups": [group.as_json(today)],
     }
 
-def load(session: Any, a: dt.date, b: dt.date, view: View = "pools", today: dt.date | None = None) -> dict:
-    """The groups of one view (see the module docstring) with their events; the calendar orders them by "sort"."""
+def load(session: Any, a: dt.date, b: dt.date, view: View = "pools", today: dt.date | None = None, user_id: int | None = None) -> dict:
+    """The groups of one view (see the module docstring) with their events; the calendar orders them by "sort".
+    user_id: the user asking, for the (un)assign URLs of project rows."""
     today = today or dt.date.today()
-    loader = _Loader(session, today)
+    loader = _Loader(session, today, user_id)
     if view == "pools":
         groups = [loader.unpooled_group()] + sorted(loader.experiment_groups(), key=lambda g: g.sort)
         groups += loader.add_designs(groups)
@@ -1269,9 +1540,9 @@ def load(session: Any, a: dt.date, b: dt.date, view: View = "pools", today: dt.d
         if stale:
             groups.append(_stale_group("samples", stale, "raw-samples request"))
     elif view == "preps":
-        groups = loader.prep_groups(a, b)
+        groups = loader.prep_groups()
     else:
-        groups = [loader.project_group(a, b)]
+        groups = loader.project_groups()
     for n, group in enumerate(groups):
         group.sort = f"{n:04d}"
         if view in ("pools", "samples"):
@@ -1279,7 +1550,9 @@ def load(session: Any, a: dt.date, b: dt.date, view: View = "pools", today: dt.d
             group.periods = _open_since(group.events, ("created",), today)
             for row in group.rows:
                 row.periods = _open_since(row.events, ("accepted", "submitted", "board"), today)
+                if row.card is not None and row.periods:
+                    row.card.insert(1, ("Open since", f"{_short(row.periods[0].start)} {row.periods[0].start.year} · {row.periods[0].opened}"))
     return {
-        "view": view, "ranged": view in ("preps", "projects"), "start": a.isoformat(), "end": b.isoformat(), "today": today.isoformat(),
+        "view": view, "ranged": False, "start": a.isoformat(), "end": b.isoformat(), "today": today.isoformat(),
         "groups": [g.as_json(today) for g in groups],
     }

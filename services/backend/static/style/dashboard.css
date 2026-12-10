@@ -509,6 +509,14 @@
     scrollbar-color: #ccc transparent;
 }
 
+/* Scrolling dashboard panels: no right padding, the reserved thin scrollbar gutter is the
+   right margin, so left and right spacing match whether or not the panel scrolls */
+.dash-container .dash-panel-scroll,
+.dash-container .workflow-tiles {
+    padding: 8px 0 8px 10px;
+    scrollbar-gutter: stable;
+}
+
 .dash-panel-scroll > * {
     flex-shrink: 0;
 }

@@ -20,7 +20,9 @@
     const MIN_W = 260;
     const MIN_H = 140;
     const SASH = 10; // px, matches the old gap between dashboard cards
-    const SCROLLERS = ".dash-panel, .dash-panel-scroll, .banner-container, .workflow-tiles";
+    // kept scrolled where they were when the layout is rebuilt (moving a node resets its scrolling); the timelines'
+    // dates (.tlc-head-scroll) scroll sideways
+    const SCROLLERS = ".dash-panel, .dash-panel-scroll, .banner-container, .workflow-tiles, .tlc-scroll, .tlc-head-scroll";
     const LEGACY_COOKIES = ["dashboardTab-0", "dashboardTab-1"];
 
     let grid, store, cookieName, defaultLayout;
@@ -98,7 +100,8 @@
     }
 
     // Validates a parsed layout against the panels on the page. Unknown or duplicate ids are dropped;
-    // panels the layout doesn't know (e.g. added in a later release) go into the first group.
+    // panels the layout doesn't know (e.g. added in a later release) go into the first group, but those
+    // marked data-default-hidden (opt-in panels: the timelines) start hidden, to be added from the ⋯ menu.
     function sanitize(raw) {
         if (!raw || typeof raw !== "object" || raw.v !== VERSION) return null;
         const ids = Object.keys(panels);
@@ -128,7 +131,9 @@
         if (!root) return null;
         const h = Array.isArray(raw.h) ? raw.h.filter(take) : [];
         const missing = ids.filter((id) => !seen.has(id));
-        if (missing.length) firstGroup(root).t.push(...missing);
+        const optIn = (id) => panels[id].hasAttribute("data-default-hidden");
+        h.push(...missing.filter(optIn));
+        if (missing.some((id) => !optIn(id))) firstGroup(root).t.push(...missing.filter((id) => !optIn(id)));
         return { root, h };
     }
 
@@ -248,7 +253,7 @@
 
     function confirmResetLayout() {
         TabMenu.confirmReset("Reset dashboard layout?",
-            "All panels go back to their default places and sizes, and hidden panels are shown again.", resetLayout);
+            "All panels go back to their default places and sizes, and hidden panels are shown again (the optional ones, such as the timelines, go back to the ⋯ menu).", resetLayout);
     }
 
     function resetLayout() {
@@ -281,7 +286,7 @@
 
     function render() {
         const scroll = [];
-        grid.querySelectorAll(SCROLLERS).forEach((s) => { if (s.scrollTop) scroll.push([s, s.scrollTop]); });
+        grid.querySelectorAll(SCROLLERS).forEach((s) => { if (s.scrollTop || s.scrollLeft) scroll.push([s, s.scrollTop, s.scrollLeft]); });
 
         const tree = buildNode(state.root);
         tree.style.flex = "1 1 0px";
@@ -292,7 +297,7 @@
             store.appendChild(panels[id]);
         });
 
-        scroll.forEach(([s, top]) => { s.scrollTop = top; });
+        scroll.forEach(([s, top, left]) => { s.scrollTop = top; s.scrollLeft = left; });
     }
 
     function buildNode(n) {

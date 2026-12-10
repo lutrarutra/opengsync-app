@@ -55,7 +55,8 @@
 /* assignee initials on the dashboard and in tables: soft circle, pale blue (others) or green (current user);
    your own badge is an unassign button and turns red on hover */
 .dash .assignee-badge,
-.table-container.otable table .assignee-badge {
+.table-container.otable table .assignee-badge,
+.tl-assignees .assignee-badge {
     flex: none;
     height: 24px;
     width: 24px;

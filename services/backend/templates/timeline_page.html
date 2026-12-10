@@ -1,37 +1,18 @@
 {% extends "base.html" %}
 {% set active_page = "timeline-page" %}
-{# Lab > Timeline (server/core/timeline.py): a calendar of events from what the database records, in one of three
-   views (pools, samples, projects). Single-day events are diamonds, ranges are bars; filled = happened, hollow =
-   ahead or under way. #}
+{# Lab > Timeline (server/core/timeline.py): a calendar of events from what the database records, in one of its
+   views (pools, samples, preps, projects). Single-day events are diamonds, ranges are bars; filled = happened,
+   hollow = ahead or under way. The dashboard has a panel per view (dashboard-insider.html). #}
+{% from "components/timeline_calendar.jinja2" import calendar_frame, timeline_legend %}
 {% block content %}
-{# a legend swatch drawn like the event #}
-{% macro swatch(kind, shape, extra="") %}
-{% if shape == 'point' %}<i class="tl-ev tl-point tl-legend-ev {{ kind }} {{ extra }}"></i>{% else %}<span class="tl-ev tl-range tl-legend-ev {{ kind }} {{ extra }}"></span>{% endif %}
-{% endmacro %}
-
 <div class="page-content timeline-page">
     {# the calendar: scrolls sideways and loads more weeks near either edge; only the rows scroll vertically.
        The view switch, Today and zoom sit in the header's first column (static/js/timeline.js). #}
     <div class="tlc" id="tl-calendar" data-url="{{ url_for('timeline_data') }}" data-today="{{ today.isoformat() }}" data-views='{{ views.items() | list | tojson }}'
+        data-user='{{ {"id": current_user.id, "name": current_user.name, "initials": current_user.initials} | tojson }}'
+        {% if view %}data-start-view="{{ view }}"{% endif %}
         {% if show %}data-show="{{ show }}" data-show-url="{{ url_for('timeline_show') }}" data-page-url="{{ url_for('timeline_page') }}"{% endif %}>
-        {# the header strip: the tools over the label column, then the dates with the window under them (no
-           scrollbar); the rows follow the dates sideways and scroll up and down only, so the vertical scrollbar
-           runs beside the rows #}
-        <div class="tlc-head">
-            <div class="tlc-head-tools"></div>
-            <div class="tlc-head-dates">
-                <div class="tlc-head-scroll"><div class="tlc-head-canvas"></div></div>
-                {# all the weeks loaded, and a window over those in view: drag it to move, its edges to zoom #}
-                <div class="tlc-brush">
-                    <span class="tlc-brush-today" title="Today"></span>
-                    <div class="tlc-brush-window" role="slider" tabindex="0" aria-label="Weeks in view: drag to move, drag the edges to zoom; arrows move a week, + and - zoom, Home goes to today">
-                        <span class="tlc-brush-edge left" data-edge="left" title="Drag to zoom"></span>
-                        <span class="tlc-brush-edge right" data-edge="right" title="Drag to zoom"></span>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="tlc-scroll minimal-scrollbar"><div class="tlc-canvas tlc-body-canvas"></div></div>
+        {{ calendar_frame() }}
         {# the search (its button is among the header's tools): find projects, requests, experiments, preps and
            pools like the navbar search, pick one or more of any kinds, show them on their own (?show=…)
            (static/js/timeline-search.js) #}
@@ -57,11 +38,7 @@
             </div>
         </div>
     </div>
-    <footer class="timeline-legend">
-        {% for kind, t in event_types.items() %}<span data-views="{{ t.views | join(' ') }}">{{ swatch(kind, 'point' if t.shape == 'point' else 'range', 'tl-small' if t.small else '') }}{{ t.label }}</span>{% endfor %}
-        <span class="tl-legend-sep" title="Worked out from the events, not stored: projects from a request's acceptance to the data release (again when reopened); open pools, requests and experiments from their acceptance or creation until today"><i class="tl-active tl-legend-active"></i> open</span>
-        <span class="tl-legend-sep"><i class="tl-ev tl-point tl-legend-ev submitted"></i> happened · <i class="tl-ev tl-point tl-legend-ev submitted planned"></i> ahead or under way</span>
-    </footer>
+    {{ timeline_legend(event_types) }}
 </div>
 <script src="{{ url_for('static', filename='js/hover-card.js') }}"></script>
 <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
