@@ -1,7 +1,8 @@
 name: Container images
 
 # PRs into main: run tests and build changed images, push nothing.
-# Tag v*.*.* (new or force-moved): compare against the previous release tag.
+# Tag v*.*.* (new or force-moved): compare against the previous release tag whose
+# image release succeeded (a failed one may have published nothing to re-tag from).
 # Changed images are rebuilt and published as :<tag>, :latest and :sha-<short>;
 # unchanged images are re-tagged from the previous release without a rebuild,
 # so every image exists under every release tag. Tests run only when code
@@ -25,6 +26,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     # On a tag with no earlier release tag to compare against, everything counts
     # as changed.
     outputs:
@@ -52,13 +54,29 @@ jobs:
             version="${desc#v}"
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-      # The nearest earlier release tag on this commit's history. A force-moved
+      # The nearest earlier release tag on this commit's history whose image
+      # release succeeded: a failed release may have published no images, and
+      # unchanged images are re-tagged from the previous release (v2.14.1 failed
+      # its tests, so v2.14.2 found no worker:v2.14.1 to re-tag). A force-moved
       # tag is excluded by name, so it compares against the release before it.
       - name: Previous release
         id: previous
         if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          prev=$(git describe --tags --abbrev=0 --match 'v*.*.*' --exclude "$GITHUB_REF_NAME" HEAD 2>/dev/null || true)
+          exclude=(--exclude "$GITHUB_REF_NAME")
+          prev=""
+          while cand=$(git describe --tags --abbrev=0 --match 'v*.*.*' "${exclude[@]}" HEAD 2>/dev/null); do
+            ok=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow images.yml --branch "$cand" --event push \
+              --status success --limit 1 --json databaseId --jq 'length')
+            if [ "$ok" = "1" ]; then
+              prev=$cand
+              break
+            fi
+            echo "Skipping ${cand}: its image release did not succeed"
+            exclude+=(--exclude "$cand")
+          done
           echo "tag=${prev}" >> "$GITHUB_OUTPUT"
           if [ -n "$prev" ]; then
             echo "sha=$(git rev-list -n 1 "$prev")" >> "$GITHUB_OUTPUT"
