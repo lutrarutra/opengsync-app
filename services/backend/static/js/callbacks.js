@@ -55,10 +55,12 @@ function showFlashes(payload) {
     const sticky = categories.some((category) => category === 'error' || category === 'warning');
     const single = flashMessages.length === 1;
     const id = ++flashToastId;
+    // built with textContent only (see flashToastContent)
+    const content = single ? flashToastContent(flashMessages[0].message) : flashToastList(flashMessages);
     Swal.fire({
         position: 'top',
         icon: single ? categories[0] : undefined,
-        html: single ? flashToastContent(flashMessages[0].message) : flashToastList(flashMessages),
+        html: content,
         showConfirmButton: false,
         timer: sticky ? null : 1500,
         toast: true,
