@@ -11,6 +11,18 @@ from ...HTMXForm import RouteFunc, FormFunc
 from .. import library_pooling as wf
 
 
+NOT_A_POOL = ("x", "t", "skip")
+
+
+def pool_name(lab_prep_name: str, value: str) -> str:
+    """The pool a spreadsheet value names: "{prep}_{value}"; the prep name itself
+    (also filled in when no pool was given) names the pool after the prep."""
+    suffix = str(value).strip().removeprefix(f"{lab_prep_name}_").strip()
+    if not suffix or suffix == lab_prep_name:
+        return lab_prep_name
+    return f"{lab_prep_name}_{suffix}"
+
+
 class LibraryPoolingWorkflowStep(HTMXWorkflowStep):
     workflow: "LibraryPoolingWorkflow"
 
@@ -74,7 +86,7 @@ class LibraryPoolingWorkflow(HTMXWorkflow):
         def route(
             form: wf.LibraryPoolingForm = Depends(wf.LibraryPoolingForm.Init()),
         ):
-            return form.make_response(flash=form.prefill_flash)
+            return form.make_response(flash=form.prefill_flashes or None)
         return route
 
     def get_next_step(self, form: "LibraryPoolingWorkflowStep") -> "LibraryPoolingWorkflowStep":

@@ -43,8 +43,10 @@ REJECT_SAMPLES = operation(
 
 POOL_LIBRARIES = operation(
     "prep.pool_libraries", "Pool libraries", K.WORKFLOW, E.LAB_PREP,
-    effect(E.POOL, NEW, PL.DRAFT, via="pools", when="existing pools of the prep are deleted and recreated"),
+    effect(E.POOL, NEW, PL.DRAFT, via="pools",
+           when="new pool name; open pools are kept by name (emptied ones deleted), locked pools (loaded on a flow cell or sequenced) are left alone"),
     effect(E.LIBRARY, ANY, LB.FAILED, via="libraries", when="pool is 'x'"),
+    effect(E.LIBRARY, LB.POOLED, LB.PREPARING, via="libraries", when="pool is 'skip'"),
     effect(E.LIBRARY, ANY, LB.POOLED, via="libraries"),
     effect(E.SEQ_REQUEST, RQ.ACCEPTED, RQ.PREPARED, via="libraries.seq_request", when="all libraries of the request ≥ POOLED"),
     guard=_PREPARING,

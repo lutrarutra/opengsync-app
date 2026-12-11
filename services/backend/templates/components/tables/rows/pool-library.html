@@ -30,7 +30,7 @@
     </td>
     {{ row_menu([
     {"type": "copy", "value": library.name, "label": "Copy Name"},
-    {"type": "hxdelete", "label": "Remove Library", "disabled": false if current_user.is_admin or (pool.status == C.PoolStatus.DRAFT and current_user.is_insider)  else true, "config": {
+    {"type": "hxdelete", "label": "Remove Library", "disabled": false if current_user.is_admin or (pool.status == C.PoolStatus.DRAFT and not pool.is_locked and current_user.is_insider) else true, "config": {
                 "url": url_for('remove_library_from_pool', library_id=library.id, **table.url_params).__str__(),
                 "target": "#pool-library-table",
                 "title": "Remove {library.name} from {pool.name}?".format(library=library, pool=pool)

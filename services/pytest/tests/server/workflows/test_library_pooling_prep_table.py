@@ -8,6 +8,7 @@ The prep table may hold several rows for one library (one row per index), so
 library IDs in it are not unique.
 """
 
+import json
 import os
 import uuid
 from pathlib import Path
@@ -139,3 +140,58 @@ def test_outdated_ids_are_mapped_by_name_with_one_row_per_index(
     response = _begin(client, insider_token, lab_prep)
 
     assert _id_pool_rows(response) == [(second.id, "2"), (first.id, "1")]
+
+
+def test_prefilled_pool_naming_a_locked_pool_moves_to_next_number(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    """Pooling the rest of a partly sequenced prep: the prep file puts every library in pool 1, but
+    <prep>_1 is sequenced. Its library is not listed; the leftover one is offered pool 2."""
+    lab_prep = create_lab_prep(session, insider)
+    seq_request = create_seq_request(session, user)
+    sequenced = _library_in_prep(session, user, lab_prep, seq_request)
+    leftover = _library_in_prep(session, user, lab_prep, seq_request)
+    pool = session.save(Q.pool.create(
+        name=f"{lab_prep.name}_1", pool_type=C.PoolType.INTERNAL, contact_email=insider.email,
+        contact_name=insider.name, owner_id=insider.id, lab_prep_id=lab_prep.id, clone_number=0,
+    ), flush=True)
+    pool.status = C.PoolStatus.SEQUENCED
+    sequenced.pool_id = pool.id
+    session.save(sequenced, flush=True)
+    _attach_prep_file(session, lab_prep, media_folder, [
+        {"library_id": sequenced.id, "library_name": sequenced.name, "pool": 1},
+        {"library_id": leftover.id, "library_name": leftover.name, "pool": 1},
+    ])
+    session.commit()
+
+    response = _begin(client, insider_token, lab_prep)
+
+    assert _id_pool_rows(response) == [(leftover.id, "2")]
+
+
+def test_prep_file_and_locked_pool_warnings_are_separate(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    """An outdated prep file and a locked pool give two warnings, not one merged message."""
+    lab_prep = create_lab_prep(session, insider)
+    seq_request = create_seq_request(session, user)
+    sequenced = _library_in_prep(session, user, lab_prep, seq_request)
+    leftover = _library_in_prep(session, user, lab_prep, seq_request)
+    pool = session.save(Q.pool.create(
+        name=f"{lab_prep.name}_1", pool_type=C.PoolType.INTERNAL, contact_email=insider.email,
+        contact_name=insider.name, owner_id=insider.id, lab_prep_id=lab_prep.id, clone_number=0,
+    ), flush=True)
+    pool.status = C.PoolStatus.SEQUENCED
+    sequenced.pool_id = pool.id
+    session.save(sequenced, flush=True)
+    _attach_prep_file(session, lab_prep, media_folder, [
+        {"library_id": 900_001, "library_name": leftover.name, "pool": 2},
+    ])
+    session.commit()
+
+    response = _begin(client, insider_token, lab_prep)
+
+    messages = json.loads(response.headers["HX-Trigger"])["flash"]["messages"]
+    assert [message["category"] for message in messages] == ["warning", "warning"]
+    assert "Lab prep file is outdated" in messages[0]["message"]
+    assert pool.name in messages[1]["message"]

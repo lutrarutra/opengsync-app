@@ -20,6 +20,18 @@ class FlashMessage(BaseModel):
 def flash(message: str, category: Literal["info", "success", "warning", "error"] = "info") -> FlashMessage:
     return FlashMessage(message=message, category=category)
 
+
+Flash = FlashMessage | str | list[FlashMessage | str]
+
+
+def _flash_payload(flash: Flash) -> dict:
+    """One message as ``{"message", "category"}``; several as ``{"messages": [...]}``, listed in one toast."""
+    messages = [
+        message.model_dump() if isinstance(message, FlashMessage) else {"message": message, "category": "info"}
+        for message in (flash if isinstance(flash, list) else [flash])
+    ]
+    return messages[0] if len(messages) == 1 else {"messages": messages}
+
 class QueryOption(TypedDict):
     id: int | str  # str: key of a column value (core/column_values.py)
     name: str
@@ -49,7 +61,7 @@ def html_response(
     redirect: URL | None = None, 
     status: int = 200, 
     response: Response | None = None,
-    flash: FlashMessage | str | None = None,
+    flash: Flash | None = None,
     **context
 ) -> Response:
     if redirect:
@@ -71,10 +83,7 @@ def html_response(
                 resp.raw_headers.append((header, value))
     
     if flash:
-        flash_data = flash.model_dump() if isinstance(flash, FlashMessage) else {
-            "message": flash,
-            "category": "info",
-        }
+        flash_data = _flash_payload(flash)
         resp.set_cookie(
             key="flash_message",
             value=quote(json.dumps(flash_data)),
@@ -95,7 +104,7 @@ def htmx_response(
     re_target: str | None = None, 
     re_swap: str | None = None,
     response: Response | None = None,
-    flash: FlashMessage | str | None = None,
+    flash: Flash | None = None,
     refresh_table: str | None = None,
     trigger: dict[str, object] | None = None,
     **context
@@ -107,7 +116,7 @@ def htmx_response(
     events: dict[str, object] = {}
 
     if flash:
-        flash_data = flash.model_dump() if isinstance(flash, FlashMessage) else {"message": flash, "category": "info"}
+        flash_data = _flash_payload(flash)
         if redirect:
             headers = {"HX-Redirect": redirect.__str__()}
             resp = HTMLResponse(status_code=204, headers=headers)

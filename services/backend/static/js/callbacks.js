@@ -17,16 +17,61 @@ function flashToastContent(text) {
     return content;
 }
 
-function showFlashToast(msg) {
+const FLASH_ICONS = {
+    success: ['bi-check-circle-fill', 'text-success'],
+    info: ['bi-info-circle-fill', 'text-info'],
+    warning: ['bi-exclamation-triangle-fill', 'text-warning'],
+    error: ['bi-x-circle-fill', 'text-danger'],
+};
+
+// Several messages: one row each, with its own icon, below one another.
+function flashToastList(messages) {
+    const list = document.createElement('div');
+    list.style.cssText = 'display: flex; flex-direction: column; gap: 0.5rem; text-align: left; font-weight: 600;';
+    messages.forEach((msg) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display: flex; gap: 0.5rem; align-items: baseline;';
+        const [iconClass, colorClass] = FLASH_ICONS[msg.category] || FLASH_ICONS.success;
+        const icon = document.createElement('i');
+        icon.className = `bi ${iconClass} ${colorClass}`;
+        const text = document.createElement('span');
+        text.textContent = msg.message;
+        row.append(icon, text);
+        list.append(row);
+    });
+    return list;
+}
+
+// Messages of the visible flash toast: a flash arriving while it is open joins its list.
+let flashMessages = [];
+let flashToastId = 0;
+
+function showFlashes(payload) {
+    const incoming = payload.messages || [payload];
+    const open = flashMessages.length > 0 && Swal.isVisible();
+    flashMessages = open ? flashMessages.concat(incoming) : incoming.slice();
+
+    const categories = flashMessages.map((msg) => msg.category || 'success');
+    const sticky = categories.some((category) => category === 'error' || category === 'warning');
+    const single = flashMessages.length === 1;
+    const id = ++flashToastId;
     Swal.fire({
         position: 'top',
-        icon: msg.category || 'success',
-        html: flashToastContent(msg.message),
+        icon: single ? categories[0] : undefined,
+        html: single ? flashToastContent(flashMessages[0].message) : flashToastList(flashMessages),
         showConfirmButton: false,
-        timer: msg.category === 'error' || msg.category === 'warning' ? null : 1500,
+        timer: sticky ? null : 1500,
         toast: true,
-        showCloseButton: true
+        showCloseButton: true,
+        // re-firing destroys the previous toast: only the current one clears the list
+        didDestroy: () => {
+            if (id === flashToastId) flashMessages = [];
+        },
     });
+}
+
+function showFlashToast(msg) {
+    showFlashes(msg);
 }
 
 function checkFlashCookie() {
@@ -40,7 +85,7 @@ function checkFlashCookie() {
                 msg = JSON.parse(raw);
             } catch (e2) {}
         }
-        if (msg) showFlashToast(msg);
+        if (msg) showFlashes(msg);
         deleteCookie('flash_message');
     }
 }
@@ -122,7 +167,7 @@ document.addEventListener("htmx:responseError", (event) => {
 });
 
 document.addEventListener("flash", (event) => {
-    showFlashToast(event.detail);
+    showFlashes(event.detail);
 });
 
 // Pristine modal contents (the loading spinner), captured once per page load so

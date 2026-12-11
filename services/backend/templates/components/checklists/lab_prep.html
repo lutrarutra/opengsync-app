@@ -471,7 +471,7 @@
                 <ul>
                     <li>If you don't want to pool certain libraries (yet),  <span class="code-highlight">skip</span></li>
                     <li>Mark pool with <span class="code-highlight">x</span> if a library should not be pooled, e.g. didn't pass QC.</li>
-                    <li>❗ Doing this workflow will re-create the pools. If pool has already been assigned an experiment, the new pools might not be added to the experiment it was sequenced in if there are conflicts. Refrain from re-doing this workflow after the pool has already been sequenced.</li>
+                    <li>You can redo this workflow to fix mistakes: pools are kept by name, only their libraries change. Pools that are loaded on a flow cell (experiment past draft) or already sequenced are locked and left alone, so the remaining libraries can be pooled later.</li>
                     <li>If Library ID is empty, it means that the uploaded prep-table is outdated, probably due to library ID mismatch in prep-table.</li>
                 </ul>
                 <div class="table-container">

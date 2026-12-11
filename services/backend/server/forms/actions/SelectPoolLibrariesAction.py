@@ -38,9 +38,13 @@ class SelectPoolLibrariesAction(HTMXForm):
             pool_id: int,
             session: SyncSession = Depends(dependencies.db_session),
             _ = Depends(dependencies.require_insider),
+            access_level: C.AccessLevel = Depends(dependencies.pool_permissions),
         ) -> "SelectPoolLibrariesAction":
-            if session.first(Q.pool.select(id=pool_id)) is None:
+            if (pool := session.first(Q.pool.select(id=pool_id))) is None:
                 raise exc.NotFoundException()
+            # loaded on a flow cell or sequenced: adding a forgotten library is a correction only admins make
+            if pool.is_locked and access_level < C.AccessLevel.ADMIN:
+                raise exc.NoPermissionsException("This pool is loaded on a flow cell or sequenced: only admins can add libraries to it.")
             return cls(pool_id=pool_id)
         return dependency
 

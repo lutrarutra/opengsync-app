@@ -14,7 +14,7 @@ from ....components import inputs
 from ....components.tables.spreadsheet import TextColumn, FloatColumn, DBObjectColumn, InvalidCellValue, MissingCellValue
 from ....utils import parsing
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
-from .LibraryPoolingWorkflow import LibraryPoolingWorkflow, LibraryPoolingWorkflowStep
+from .LibraryPoolingWorkflow import LibraryPoolingWorkflow, LibraryPoolingWorkflowStep, NOT_A_POOL, pool_name
 
 
 class LibraryPoolingForm(LibraryPoolingWorkflowStep):
@@ -34,9 +34,11 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
         super().__init__(workflow=workflow)
         self.lab_prep: models.LabPrep | None = None
         self.library_table = pd.DataFrame()
-        # Warning about the prep file, shown on Begin (not part of the template context, which
-        # make_response() also receives on re-render)
-        self.prefill_flash = None
+        # locked pools of the prep (loaded on a flow cell or sequenced): their libraries are not in the spreadsheet
+        self.locked_pools: list[models.Pool] = []
+        # Warnings (prep file, locked pools), shown on Begin (not part of the template context,
+        # which make_response() also receives on re-render)
+        self.prefill_flashes: list[responses.FlashMessage] = []
 
     @classmethod
     def build(cls, workflow: LibraryPoolingWorkflow, session: SyncSession) -> Self:
@@ -44,6 +46,11 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
         library_table = T.lab_prep_libraries(
             session.get_pandas(Q.pd.lab_prep_libraries(lab_prep.id), limit=None)
         )
+        # a locked pool (loaded on a flow cell or sequenced) keeps its libraries: they are not re-pooled
+        locked_pools = [pool for pool in lab_prep.pools if pool.is_locked]
+        library_table = library_table[
+            ~library_table["pool_id"].isin([pool.id for pool in locked_pools])
+        ].reset_index(drop=True)
         flash = None
 
         if library_table["pool"].isna().any() and lab_prep.prep_file is not None:
@@ -94,6 +101,23 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
 
         library_table["pool"] = library_table["pool"].apply(clean_pool_value).astype(str)
 
+        # a prefilled pool (e.g. from the prep file) that names a locked pool moves to the next free number
+        locked_names = {pool.name for pool in locked_pools}
+        used = locked_names | {
+            pool_name(lab_prep.name, value) for value in library_table["pool"]
+            if value and value.lower() not in NOT_A_POOL
+        }
+        renamed: dict[str, str] = {}
+        number = 1
+        for value in library_table["pool"].unique():
+            if not value or value.lower() in NOT_A_POOL or pool_name(lab_prep.name, value) not in locked_names:
+                continue
+            while pool_name(lab_prep.name, str(number)) in used:
+                number += 1
+            renamed[value] = str(number)
+            used.add(pool_name(lab_prep.name, str(number)))
+        library_table["pool"] = library_table["pool"].replace(renamed)
+
         # the pool stores the total of its libraries: prefill each library with an equal share
         pool_sizes = library_table.groupby("pool_id")["library_id"].transform("count")
         library_table["num_m_reads_requested"] = (library_table["num_m_reads_requested"] / pool_sizes).round(4)
@@ -101,7 +125,16 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
         form = cls(workflow=workflow)
         form.lab_prep = lab_prep
         form.library_table = library_table
-        form.prefill_flash = flash
+        form.locked_pools = locked_pools
+        flashes = [flash] if flash is not None else []
+        if locked_pools:
+            flashes.append(responses.flash(
+                f"Locked pools (loaded on a flow cell or sequenced) are not re-pooled: "
+                f"{', '.join(pool.name for pool in locked_pools)}. "
+                "Admins can add a forgotten library to them from the pool page.",
+                "warning",
+            ))
+        form.prefill_flashes = flashes
         form.spreadsheet.columns["Library"].set_categories({
             int(library.library_id): f"{library.library_name} [{library.library_id}]"
             for library in library_table.itertuples()
@@ -140,7 +173,7 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
         ) -> Response:
             df = form.spreadsheet.data
             # no pool given at all: everything goes to one pool named after the prep
-            if df.loc[~df["pool"].astype(str).str.strip().str.lower().isin(["x", "t", "skip"]), "pool"].isna().all():
+            if df.loc[~df["pool"].astype(str).str.strip().str.lower().isin(NOT_A_POOL), "pool"].isna().all():
                 df.loc[df["pool"].isna(), "pool"] = form.lab_prep.name if form.lab_prep is not None else "1"
 
             # per library: required for pooled rows (>= 0 by the column); the pool requests the sum
@@ -157,6 +190,18 @@ class LibraryPoolingForm(LibraryPoolingWorkflowStep):
                 pool = str(row["pool"]).strip().lower() if pd.notna(row["pool"]) else ""
                 if pool == "t":
                     form.spreadsheet.add_error(idx, "pool", InvalidCellValue("Requested library cannot be marked as control"))
+
+            # a locked pool takes no libraries here: admins add a forgotten library from its pool page
+            locked_names = {pool.name for pool in form.locked_pools}
+            for idx, row in df.iterrows():
+                value = str(row["pool"]).strip() if pd.notna(row["pool"]) else ""
+                if not value or value.lower() in NOT_A_POOL or form.lab_prep is None:
+                    continue
+                if (name := pool_name(form.lab_prep.name, value)) in locked_names:
+                    form.spreadsheet.add_error(idx, "pool", InvalidCellValue(
+                        f"Pool '{name}' is locked (loaded on a flow cell or sequenced): choose another pool. "
+                        "Admins can add a forgotten library to it from its pool page."
+                    ))
 
             form.assert_valid()
 

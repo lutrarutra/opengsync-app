@@ -35,7 +35,8 @@
                 <ul>
                     <li>If you don't want to pool certain libraries (yet),  <span class="code-highlight">skip</span></li>
                     <li>Mark pool with <span class="code-highlight">x</span> if a library should not be pooled, e.g. didn't pass QC.</li>
-                    <li>❗ Doing this workflow will re-create the pools. If pool has already been assigned an experiment, the new pools might not be added to the experiment it was sequenced in if there are conflicts. Refrain from re-doing this workflow after the pool has already been sequenced.</li>
+                    <li>You can redo this workflow to fix mistakes: pools are kept by name (with their experiment), only their libraries change; a pool left without libraries is deleted. <span class="code-highlight">skip</span> takes a library out of its pool.</li>
+                    <li>🔒 Pools that are loaded on a flow cell (experiment past draft) or sequenced are locked: their libraries are not listed and the pool cannot be chosen. Admins can add a forgotten library from the pool page.</li>
                 </ul>
             </div>
         </div>

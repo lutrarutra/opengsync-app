@@ -11,7 +11,7 @@ from sqlalchemy.ext.mutable import MutableDict
 from .. import localize
 from .Base import Base
 from . import links
-from ..categories import PoolStatus, PoolType, LibraryType, MUXType
+from ..categories import PoolStatus, PoolType, LibraryType, MUXType, ExperimentStatus
 from ..core.EnumColumn import EnumColumn
 from .Experiment import Experiment
 
@@ -88,6 +88,19 @@ class Pool(Base):
     warning_max_molarity: ClassVar[float] = 5.0
     error_min_molarity: ClassVar[float] = 0.5
     error_max_molarity: ClassVar[float] = 10.0
+
+    LOCKED_STATUSES: ClassVar[frozenset[PoolStatus]] = frozenset([PoolStatus.SEQUENCED, PoolStatus.ARCHIVED, PoolStatus.REPOOLED])
+
+    @property
+    def is_locked(self) -> bool:
+        """Loaded on a flow cell or sequenced: the pool is SEQUENCED, ARCHIVED or REPOOLED, or its experiment is loaded
+        (any status past DRAFT except CANCELED). A locked pool keeps its libraries: the lab prep's pooling
+        workflow leaves it alone, and only admins add libraries to it or remove them."""
+        if self.status in Pool.LOCKED_STATUSES:
+            return True
+        if self.experiment_id is None:
+            return False
+        return self.experiment.status not in (ExperimentStatus.DRAFT, ExperimentStatus.CANCELED)
 
     @property
     def mux_types(self) -> list[MUXType]:

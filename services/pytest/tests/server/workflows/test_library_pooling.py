@@ -7,10 +7,13 @@ required (>= 0) for pooled rows and must be equal within a pool; it is prefilled
 library's current pool. Step 2 previews barcode clashes per
 pool (no rejection) and completes:
 
-- the prep's existing pools are deleted; a new pool keeps the old pool's experiment when
-  all of its libraries came from pools of one experiment;
-- one pool value → one pool named ``<prep>``; several → ``<prep>_<value>``;
-- ``x`` marks the library FAILED, ``skip``/``t`` leave it untouched;
+- pools are named ``<prep>_<value>`` (``<prep>`` for the prep's own name);
+- the prep's open pools are kept by name (id, experiment, lanes) and only their libraries
+  change; a new name makes a new pool; an open pool left without libraries is deleted;
+- a locked pool (loaded on a flow cell or sequenced: experiment past DRAFT, or pool SEQUENCED/ARCHIVED/
+  REPOOLED) is left alone: its libraries are not in the spreadsheet, its name can't be
+  chosen, and a lock arriving between the steps rejects the completion;
+- ``x`` marks the library FAILED, ``skip`` takes it out of its pool (POOLED → PREPARING);
 - pooled libraries become POOLED;
 - each new pool gets the M reads requested of its rows.
 
@@ -24,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 
-from opengsync_db import SyncSession, models, queries as Q, categories as C
+from opengsync_db import SyncSession, models, actions, queries as Q, categories as C
 
 from ...db.create_units import create_experiment, create_lab_prep, create_library, create_seq_request
 from .._http import (
@@ -34,6 +37,7 @@ from .._http import (
     get,
     post_form,
     post_form_csrf_mismatch,
+    spreadsheet_data,
     spreadsheet_payload,
 )
 
@@ -301,8 +305,9 @@ def test_begin_prefills_num_m_reads_from_current_pool(
     response = get(client, _url(client, "Begin"), insider_token, params=prep.params)
 
     assert response.status_code == 200, response.text
-    assert "123.5" in response.text
-    assert "247" not in response.text
+    # rows are (library, pool, M reads requested); checked per row, as page text holds random UUIDs
+    reads = {row[0]: row[2] for row in spreadsheet_data(response)}
+    assert reads[_label(prep.a)] == reads[_label(prep.b)] == 123.5
 
 
 def test_pool_given_as_prep_name_is_named_after_prep(
@@ -354,17 +359,66 @@ def test_skip_leaves_library_untouched(client: TestClient, session: SyncSession,
     assert (c.status, c.pool_id) == (C.LibraryStatus.PREPARING, None)
 
 
-def test_rerun_replaces_pools(client: TestClient, session: SyncSession, prep: Prep, insider_token: str):
+def test_rerun_keeps_pools_by_name(client: TestClient, session: SyncSession, prep: Prep, insider_token: str):
+    """Redoing the step fixes membership in place: same name, same pool."""
     _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "2")])
-    old_ids = [lib.pool_id for lib in (_library(session, prep.a), _library(session, prep.c))]
+    pool_1, pool_2 = _library(session, prep.a).pool_id, _library(session, prep.c).pool_id
 
     prep.params["uuid"] = str(uuid.uuid4())
     _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "2"), (prep.c, "2")])
 
     name = prep.lab_prep.name
     assert _pools(session, prep) == {f"{name}_1": [prep.a.id], f"{name}_2": sorted([prep.b.id, prep.c.id])}
+    assert (_library(session, prep.a).pool_id, _library(session, prep.b).pool_id) == (pool_1, pool_2)
+
+
+def test_rerun_deletes_pools_left_empty(client: TestClient, session: SyncSession, prep: Prep, insider_token: str):
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "2")])
+    old_ids = [_library(session, prep.a).pool_id, _library(session, prep.c).pool_id]
+
+    prep.params["uuid"] = str(uuid.uuid4())
+    _run(client, prep, insider_token, [(lib, "3") for lib in prep.libraries])
+
+    assert _pools(session, prep) == {f"{prep.lab_prep.name}_3": sorted(lib.id for lib in prep.libraries)}
     for pool_id in old_ids:
         assert session.first(Q.pool.select(id=pool_id)) is None
+
+
+def test_values_naming_one_pool_are_one_pool(client: TestClient, session: SyncSession, prep: Prep, insider_token: str):
+    """"1" and "<prep>_1" are the same pool, requesting the reads of all its rows."""
+    name = prep.lab_prep.name
+    _run(client, prep, insider_token, [(prep.a, "1", 10), (prep.b, f"{name}_1", 20), (prep.c, "2", 30)])
+
+    assert _pools(session, prep) == {f"{name}_1": sorted([prep.a.id, prep.b.id]), f"{name}_2": [prep.c.id]}
+    assert session.get_one(Q.pool.select(id=_library(session, prep.a).pool_id)).num_m_reads_requested == 30.0
+
+
+def test_skip_takes_library_out_of_its_pool(client: TestClient, session: SyncSession, prep: Prep, insider_token: str):
+    """Regression: skip left the library POOLED while its pool was deleted (prod prep 163)."""
+    _run(client, prep, insider_token, [(lib, "1") for lib in prep.libraries])
+    pool_id = _library(session, prep.a).pool_id
+
+    prep.params["uuid"] = str(uuid.uuid4())
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "skip")])
+
+    c = _library(session, prep.c)
+    assert (c.status, c.pool_id) == (C.LibraryStatus.PREPARING, None)
+    assert _library(session, prep.a).pool_id == pool_id
+    assert _pools(session, prep) == {f"{prep.lab_prep.name}_1": sorted([prep.a.id, prep.b.id])}
+
+
+def test_skip_repairs_pooled_library_without_pool(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    """POOLED but in no pool (left behind by the old skip, as in prod prep 163): skip makes it PREPARING."""
+    prep.c.status = C.LibraryStatus.POOLED
+    session.save(prep.c, flush=True)
+    session.commit()
+
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "skip")])
+
+    c = _library(session, prep.c)
+    assert (c.status, c.pool_id) == (C.LibraryStatus.PREPARING, None)
 
 
 def test_rerun_keeps_experiment_of_unchanged_pool(
@@ -402,6 +456,99 @@ def test_request_stays_accepted_while_a_library_is_unpooled(
 
     session.expire_all()
     assert session.get_one(Q.seq_request.select(id=prep.seq_request.id)).status == C.SeqRequestStatus.ACCEPTED
+
+
+# ── Locked pools (loaded on a flow cell or sequenced) ───────────────────────────────────────
+
+
+def _lock(session: SyncSession, library: models.Library, insider: models.User) -> models.Pool:
+    """Loads the library's pool on a flow cell: an experiment past DRAFT locks the pool."""
+    session.expire_all()
+    pool = session.get_one(Q.pool.select(id=_library(session, library).pool_id))
+    experiment = create_experiment(session, insider, C.ExperimentWorkFlow.NOVASEQ_6K_SP_XP)
+    actions.link_pool_experiment(session, experiment, pool)
+    experiment.status = C.ExperimentStatus.LOADED
+    session.save(experiment, flush=True)
+    session.commit()
+    return pool
+
+
+@pytest.fixture
+def partly_sequenced(client: TestClient, session: SyncSession, prep: Prep, insider, insider_token: str) -> models.Pool:
+    """A and B pooled as "1" and loaded on a flow cell; C left over (as prod prep 163)."""
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "skip")])
+    prep.params["uuid"] = str(uuid.uuid4())
+    return _lock(session, prep.a, insider)
+
+
+def test_begin_warns_of_locked_pool_and_hides_its_libraries(
+    client: TestClient, prep: Prep, partly_sequenced: models.Pool, insider_token: str,
+):
+    response = get(client, _url(client, "Begin"), insider_token, params=prep.params)
+
+    assert response.status_code == 200, response.text
+    assert_flash(response, f"are not re-pooled: {partly_sequenced.name}.", category="warning")
+    assert prep.c.name in response.text
+    assert prep.a.name not in response.text and prep.b.name not in response.text
+
+
+def test_locked_pool_cannot_be_chosen(client: TestClient, prep: Prep, partly_sequenced: models.Pool, insider_token: str):
+    response = _select(client, prep, insider_token, [(prep.c, "1")])
+
+    assert_form_invalid(response, "is locked (loaded on a flow cell or sequenced)")
+
+
+def test_locked_library_is_not_a_row(client: TestClient, prep: Prep, partly_sequenced: models.Pool, insider_token: str):
+    response = _select(client, prep, insider_token, [(prep.a, "2"), (prep.c, "2")])
+
+    assert_form_invalid(response, "for 'Library'")
+
+
+def test_pooling_the_rest_leaves_locked_pool_alone(
+    client: TestClient, session: SyncSession, prep: Prep, partly_sequenced: models.Pool, insider_token: str,
+):
+    response = _run(client, prep, insider_token, [(prep.c, "2")])
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    name = prep.lab_prep.name
+    assert _pools(session, prep) == {f"{name}_1": sorted([prep.a.id, prep.b.id]), f"{name}_2": [prep.c.id]}
+    locked = session.get_one(Q.pool.select(id=partly_sequenced.id))
+    assert locked.experiment_id == partly_sequenced.experiment_id is not None
+    for library in (prep.a, prep.b):
+        library = _library(session, library)
+        assert (library.pool_id, library.experiment_id) == (locked.id, locked.experiment_id)
+    assert _library(session, prep.c).status == C.LibraryStatus.POOLED
+
+
+def test_sequenced_pool_is_locked_without_experiment(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "skip")])
+    pool = session.get_one(Q.pool.select(id=_library(session, prep.a).pool_id))
+    pool.status = C.PoolStatus.SEQUENCED
+    session.save(pool, flush=True)
+    session.commit()
+
+    prep.params["uuid"] = str(uuid.uuid4())
+    response = get(client, _url(client, "Begin"), insider_token, params=prep.params)
+
+    assert_flash(response, "Locked pools (loaded on a flow cell or sequenced) are not re-pooled", category="warning")
+    assert prep.a.name not in response.text
+
+
+def test_lock_between_steps_rejects_completion(
+    client: TestClient, session: SyncSession, prep: Prep, insider, insider_token: str,
+):
+    _run(client, prep, insider_token, [(prep.a, "1"), (prep.b, "1"), (prep.c, "skip")])
+    prep.params["uuid"] = str(uuid.uuid4())
+    assert _select(client, prep, insider_token, [(prep.a, "1"), (prep.b, "2"), (prep.c, "2")]).status_code == 200
+    pools_before = _pools(session, prep)
+
+    _lock(session, prep.a, insider)
+    response = _complete(client, prep, insider_token)
+
+    assert response.status_code == 400
+    assert _pools(session, prep) == pools_before
 
 
 # ── Navigation and state ────────────────────────────────────────────────────

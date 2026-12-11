@@ -1,4 +1,5 @@
 from fastapi import Depends, Response
+import sqlalchemy as sa
 from sqlalchemy import orm
 import pandas as pd
 from pydantic import BaseModel
@@ -8,11 +9,11 @@ from opengsync_db.transitions import run_operation, lab as lab_ops
 
 from opengsync_db.core.blueprints import pd_transforms as T
 
-from ....core import dependencies, responses
+from ....core import dependencies, exceptions as exc, responses
 from ....core.context import ctx
 from ....utils import parsing, barcodes
 from ...HTMXForm import RouteFunc, htmx_route
-from .LibraryPoolingWorkflow import LibraryPoolingWorkflow, LibraryPoolingWorkflowStep
+from .LibraryPoolingWorkflow import LibraryPoolingWorkflow, LibraryPoolingWorkflowStep, NOT_A_POOL, pool_name
 
 
 class PoolGroupKey(BaseModel):
@@ -35,7 +36,11 @@ class CompleteLibraryPoolingForm(LibraryPoolingWorkflowStep):
     def prepare_context(self) -> None:
         session = ctx.session
         self.lab_prep = session.get_one(Q.lab_prep.select(id=self.workflow.lab_prep_id))
-        pooling_table = self.workflow.tables["pooling_table"]
+        pooling_table = self.workflow.tables["pooling_table"].copy()
+        # one tab per pool: "1" and "{prep}_1" are the same pool
+        pooling_table["pool"] = pooling_table["pool"].map(
+            lambda value: value if str(value).strip().lower() in NOT_A_POOL else pool_name(self.lab_prep.name, value)  # type: ignore[union-attr]
+        )
         barcode_table = T.lab_prep_barcodes(
             session.get_pandas(
                 Q.pd.lab_prep_barcodes(self.workflow.lab_prep_id),
@@ -63,68 +68,89 @@ class CompleteLibraryPoolingForm(LibraryPoolingWorkflowStep):
         ) -> Response:
             lab_prep = session.get_one(
                 Q.lab_prep.select(id=form.workflow.lab_prep_id).options(
-                    orm.selectinload(models.LabPrep.pools),
+                    orm.selectinload(models.LabPrep.pools).selectinload(models.Pool.experiment),
                 )
             )
             pooling_table = form.workflow.tables["pooling_table"].copy()
             library_table = form.workflow.tables["library_table"]
 
+            # rows name their pool in full ("1" and "{prep}_1" are one pool); x (failed), t (control), skip stay
+            pooling_table["pool"] = pooling_table["pool"].map(
+                lambda value: value if str(value).strip().lower() in NOT_A_POOL else pool_name(lab_prep.name, value)
+            )
+
+            # a pool may have been loaded on a flow cell since the spreadsheet was filled in
+            locked = [pool for pool in lab_prep.pools if pool.is_locked]
+            locked_library_ids = {
+                library_id for (library_id,) in session.execute(
+                    sa.select(models.Library.id).where(models.Library.pool_id.in_([pool.id for pool in locked]))
+                )
+            } if locked else set()
+            if (
+                pooling_table["library_id"].isin(locked_library_ids).any()
+                or pooling_table["pool"].isin({pool.name for pool in locked}).any()
+            ):
+                raise exc.BadRequestException("A pool of this prep was loaded on a flow cell or sequenced in the meantime. Please start again.")
+
+            # open pools are matched by name and kept (id, experiment, lanes, dilutions); only membership changes
+            open_pools: dict[str, models.Pool] = {}
+            for pool in lab_prep.pools:
+                if not pool.is_locked:
+                    open_pools.setdefault(pool.name, pool)
+            unlocked = [pool for pool in lab_prep.pools if not pool.is_locked]
+
             with run_operation(session, lab_ops.POOL_LIBRARIES, subject=lab_prep):
-                pooling_table["old_pool_id"] = parsing.map_columns(pooling_table, library_table, "library_id", "pool_id")
-                pooling_table["experiment_id"] = None
-
-                for pool in lab_prep.pools:
-                    pooling_table.loc[pooling_table["old_pool_id"] == pool.id, "experiment_id"] = pool.experiment_id
-                    # Unpool first: deleting the pool would only null pool_id and leave the experiment behind
-                    for library in list(pool.libraries):
-                        actions.set_library_pool(session, library, None)
-                    session.delete(pool)
-
-                def _pool_name(value: str) -> str:
-                    # the given name is used as "{prep}_{value}"; the prep name itself
-                    # (also filled in when no pool was given) names the pool after the prep
-                    suffix = str(value).strip().removeprefix(f"{lab_prep.name}_").strip()
-                    if not suffix or suffix == lab_prep.name:
-                        return lab_prep.name
-                    return f"{lab_prep.name}_{suffix}"
-
                 def _num_m_reads_requested(group: pd.DataFrame) -> float | None:
                     # per library in the pooling step; the pool requests the total
                     values = group["num_m_reads_requested"].dropna()
                     return float(values.sum()) if not values.empty else None
 
                 for key, group in parsing.safe_groupby(pooling_table, PoolGroupKey):
-                    # x (failed), t (control) and skip are not pools
                     pool_value = key.pool.strip().lower()
-                    if pool_value in ("t", "skip"):
+                    if pool_value == "t":
                         continue
-                    if pool_value == "x":
-                        for _, row in parsing.safe_iter(group, PooledLibraryRow):
-                            library = session.get_one(Q.library.select(id=row.library_id))
-                            library.status = C.LibraryStatus.FAILED
+                    libraries = [
+                        session.get_one(Q.library.select(id=row.library_id))
+                        for _, row in parsing.safe_iter(group, PooledLibraryRow)
+                    ]
+                    if pool_value in ("x", "skip"):
+                        # x: failed; skip: not pooled (yet), back to PREPARING
+                        for library in libraries:
+                            if library.pool_id is not None:
+                                actions.set_library_pool(session, library, None)
+                            if pool_value == "x":
+                                library.status = C.LibraryStatus.FAILED
+                            elif library.status == C.LibraryStatus.POOLED:
+                                library.status = C.LibraryStatus.PREPARING
                             session.save(library)
                         continue
 
-                    # keep the experiment of the old pool if all of the group's libraries shared it
-                    experiment_ids = group["experiment_id"].unique()
-                    experiment_id = int(experiment_ids[0]) if len(experiment_ids) == 1 and pd.notna(experiment_ids[0]) else None
-
-                    pool = session.save(Q.pool.create(
-                        name=_pool_name(key.pool),
-                        pool_type=C.PoolType.INTERNAL,
-                        contact_email=current_user.email,
-                        contact_name=current_user.name,
-                        owner_id=current_user.id,
-                        lab_prep_id=lab_prep.id,
-                        experiment_id=experiment_id,
-                        num_m_reads_requested=_num_m_reads_requested(group),
-                        clone_number=0,
-                    ))
-                    for _, row in parsing.safe_iter(group, PooledLibraryRow):
-                        library = session.get_one(Q.library.select(id=row.library_id))
+                    name = key.pool
+                    if (pool := open_pools.get(name)) is None:
+                        pool = session.save(Q.pool.create(
+                            name=name,
+                            pool_type=C.PoolType.INTERNAL,
+                            contact_email=current_user.email,
+                            contact_name=current_user.name,
+                            owner_id=current_user.id,
+                            lab_prep_id=lab_prep.id,
+                            num_m_reads_requested=_num_m_reads_requested(group),
+                            clone_number=0,
+                        ))
+                        open_pools[name] = pool
+                    else:
+                        pool.num_m_reads_requested = _num_m_reads_requested(group)
+                        session.save(pool)
+                    for library in libraries:
                         actions.set_library_pool(session, library, pool)
                         library.status = C.LibraryStatus.POOLED
                         session.save(library)
+
+                # open pools left without libraries go
+                session.flush()
+                for pool in unlocked:
+                    if session.scalar(sa.select(sa.func.count(models.Library.id)).where(models.Library.pool_id == pool.id)) == 0:
+                        session.delete(pool)
 
                 for seq_request_id in library_table["seq_request_id"].dropna().unique():
                     seq_request = session.get_one(

@@ -15,7 +15,7 @@
         <div class="page-controls">
             {{ timeline_button("pool", pool.id) }}
             {% set can_edit_pool = access_level >= C.AccessLevel.WRITE %}
-            {% set can_remove_libraries = current_user.is_admin or (current_user.is_insider and pool.status == C.PoolStatus.DRAFT) %}
+            {% set can_remove_libraries = access_level >= C.AccessLevel.ADMIN or (current_user.is_insider and pool.status == C.PoolStatus.DRAFT and not pool.is_locked) %}
             <span {% if not can_edit_pool %}
             {{ tooltip("Only insiders can edit a pool after its request is submitted.", "bottom", "warning") }}
             {% endif %}>
@@ -29,7 +29,7 @@
             <button type="button" class="btn btn-primary" hx-get="{{ url_for('PoolForm.Clone', pool_id=pool.id) }}"
             data-bs-toggle="modal" data-bs-target="#xl-modal" hx-target="#xl-modal-content" hx-swap="innerHTML">Clone Pool</button>
             {% endif %}
-            <span {% if not can_remove_libraries %} {{ tooltip("Only insiders can remove libraries from a pool." if not current_user.is_insider else "Only admins can remove libraries from a non-draft pool.", "left", "warning") }} {% endif %}>
+            <span {% if not can_remove_libraries %} {{ tooltip("Only insiders can remove libraries from a pool." if not current_user.is_insider else ("This pool is loaded on a flow cell or sequenced: only admins can remove libraries from it." if pool.is_locked else "Only admins can remove libraries from a non-draft pool."), "left", "warning") }} {% endif %}>
                 <button type="button" class="btn btn-danger"
                 hx-delete="{{ url_for('remove_libraries_from_pool', pool_id=pool.id) }}"
                 _="on htmx:confirm(issueRequest)
@@ -157,7 +157,8 @@
             </div>
             <div class="workflow-tiles">
                 {% if current_user.is_insider %}
-                {{ workflow_tile("Add Libraries", "Select existing libraries to add to this pool.", url_for('SelectPoolLibrariesAction.Begin', pool_id=pool.id), modal="xl", img="select.svg") }}
+                {{ workflow_tile("Add Libraries", "Select existing libraries to add to this pool.", url_for('SelectPoolLibrariesAction.Begin', pool_id=pool.id), modal="xl", img="select.svg",
+    disabled_reason="This pool is loaded on a flow cell or sequenced: only admins can add libraries to it." if pool.is_locked and access_level < C.AccessLevel.ADMIN else none) }}
                 {{ workflow_tile("Re-Index Libraries", "Make changes to library indices.", url_for('ReindexWorkflow.Begin', pool_id=pool.id), img="barcode.svg") }}
                 {% endif %}
             </div>

@@ -166,7 +166,8 @@ def remove_library_from_pool(
     pool_id: int,
     library_id: int,
     session: SyncSession = Depends(dependencies.db_session),
-    current_user: models.User = Depends(dependencies.require_insider)
+    _: models.User = Depends(dependencies.require_insider),
+    access_level: C.AccessLevel = Depends(dependencies.pool_permissions),
 ):
     pool = session.get_one(Q.pool.select(id=pool_id).options(
         orm.selectinload(models.Pool.libraries),
@@ -174,7 +175,8 @@ def remove_library_from_pool(
 
     library = session.get_one(Q.library.select(id=library_id))
 
-    if pool.status != C.PoolStatus.DRAFT and not current_user.is_admin:
+    # a non-draft or locked (loaded on a flow cell or sequenced) pool keeps its libraries: only admins change them
+    if (pool.status != C.PoolStatus.DRAFT or pool.is_locked) and access_level < C.AccessLevel.ADMIN:
         raise exc.NoPermissionsException()
 
     if library.pool_id != pool.id:
@@ -195,14 +197,15 @@ def remove_library_from_pool(
 @router.delete("/{pool_id}/remove-libraries")
 def remove_libraries_from_pool(
     pool_id: int,
-    current_user: models.User = Depends(dependencies.require_insider),
+    _: models.User = Depends(dependencies.require_insider),
+    access_level: C.AccessLevel = Depends(dependencies.pool_permissions),
     session: SyncSession = Depends(dependencies.db_session),
 ):
     pool = session.get_one(Q.pool.select(id=pool_id).options(
         orm.selectinload(models.Pool.libraries),
     ))
 
-    if pool.status != C.PoolStatus.DRAFT and not current_user.is_admin:
+    if (pool.status != C.PoolStatus.DRAFT or pool.is_locked) and access_level < C.AccessLevel.ADMIN:
         raise exc.NoPermissionsException()
 
     with run_operation(session, lab_ops.REMOVE_POOL_LIBRARY, subject=pool):
