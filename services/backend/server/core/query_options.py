@@ -136,6 +136,13 @@ def experiment_option(experiment: models.Experiment) -> responses.QueryOption:
     )
 
 
+def organism_option(organism: models.Organism) -> responses.QueryOption:
+    description = organism.scientific_name or ""
+    if not organism.verified:
+        description = f"{description} (unverified)".strip()
+    return _option(organism.id, organism.name, description=description or None)
+
+
 def sequencer_option(sequencer: models.Sequencer) -> responses.QueryOption:
     return _option(sequencer.id, sequencer.name, description=f"{sequencer.model.manufacturer} {sequencer.model.label}")
 

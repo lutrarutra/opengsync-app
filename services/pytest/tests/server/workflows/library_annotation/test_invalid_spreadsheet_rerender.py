@@ -6,7 +6,7 @@ from the validated data, where the sample column is split into its id and name c
 
 from opengsync_db import SyncSession, queries as Q, categories as C
 
-from ....db.create_units import create_seq_request
+from ....db.create_units import create_seq_request, organism
 from ._workflow import AnnotationWorkflow, HUMAN, MOUSE, spreadsheet, spreadsheet_records
 
 SAMPLE_COLUMNS = ["Sample Name", "Organism"]
@@ -14,8 +14,8 @@ SAMPLE_COLUMNS = ["Sample Name", "Organism"]
 
 def _workflow(client, session: SyncSession, user, user_token):
     project = session.save(Q.project.create(title="Rerender Project", description="existing", owner_id=user.id), flush=True)
-    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
-    session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED), flush=True)
+    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
+    session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED, organism_id=organism(session).id), flush=True)
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
     session.commit()
 
@@ -41,7 +41,9 @@ def test_sample_annotation_rerenders_invalid_spreadsheet(client, session: SyncSe
     rows = [[existing_id, HUMAN], ["Failed_1", MOUSE]]
     response = wf.post("sample-annotation", spreadsheet(SAMPLE_COLUMNS, rows), status=202)
     assert "is rejected" in response.text
-    assert spreadsheet_records(response) == _submitted(SAMPLE_COLUMNS, rows)
+    # Validated organisms are ids (a query column), shown by name
+    organism_ids = {name: organism(session, name).id for name in (HUMAN, MOUSE)}
+    assert spreadsheet_records(response) == _submitted(SAMPLE_COLUMNS, [[sample, organism_ids[name]] for sample, name in rows])
 
 
 def test_sample_attribute_annotation_rerenders_invalid_spreadsheet(client, session: SyncSession, user, user_token):

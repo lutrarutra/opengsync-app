@@ -1,0 +1,116 @@
+{% from "components/button.jinja2" import confirm_action_button %}
+
+{% extends "base.html" %}
+{% set active_page = "organisms-page" %}
+{% block content %}
+<div class="page-header-container">
+    <div class="page-header">
+        <div class="page-title">
+            <h1>{{ organism.name }}
+                {% if organism.scientific_name %}<span class="desc"><i>{{ organism.scientific_name }}</i></span>{% endif %}
+                {% if not organism.verified %}<span class="badge bg-warning text-dark fs-6">unverified</span>{% endif %}
+            </h1>
+        </div>
+        <div class="page-controls">
+            <div class="dropdown">
+                <button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    Manage
+                </button>
+                <ul class="dropdown-menu">
+                    <li>
+                        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#xl-modal"
+                            hx-get="{{ url_for('OrganismForm.Edit', organism_id=organism.id) }}"
+                            hx-target="#xl-modal-content" hx-swap="innerHTML">Edit</button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#xl-modal"
+                            hx-get="{{ url_for('MergeOrganismsAction.Submit', organism_id=organism.id) }}"
+                            hx-target="#xl-modal-content" hx-swap="innerHTML">Merge into…</button>
+                    </li>
+                    <li>
+                        {{
+                            confirm_action_button(
+                                text="Delete",
+                                title="Delete Organism " + organism.name,
+                                url=url_for('delete_organism', organism_id=organism.id),
+                                method="hx-delete",
+                                class="dropdown-item",
+                                disabled=num_samples > 0,
+                                disabled_tooltip="Organisms with samples cannot be deleted: merge them into another organism.",
+                                color="warning",
+                                tooltip_position="left"
+                            )
+                        }}
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    <ul class="nav nav-tabs page-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#organism-overview-tab" type="button" role="tab"
+                aria-controls="organism-overview-tab" aria-selected="true">Overview</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#organism-samples-tab" type="button" role="tab"
+                aria-controls="organism-samples-tab" aria-selected="false">Samples <span class="desc">{{ num_samples }}</span></button>
+        </li>
+    </ul>
+</div>
+
+<div class="page-content">
+    <div class="tab-content pt-3">
+        <div class="tab-pane fade show active" id="organism-overview-tab" role="tabpanel" tabindex="0">
+            <div class="row">
+                <div class="col-md-4">
+                    <h5>Details</h5>
+                    <dl class="row">
+                        <dt class="col-5">Name</dt><dd class="col-7">{{ organism.name }}</dd>
+                        <dt class="col-5">Scientific Name</dt><dd class="col-7"><i>{{ organism.scientific_name or "—" }}</i></dd>
+                        <dt class="col-5">NCBI Tax ID</dt>
+                        <dd class="col-7">
+                            {% if organism.tax_id %}
+                            <a href="https://www.ncbi.nlm.nih.gov/datasets/taxonomy/{{ organism.tax_id }}/" target="_blank" rel="noopener">{{ organism.tax_id }}</a>
+                            {% else %}—{% endif %}
+                        </dd>
+                        <dt class="col-5">Verified</dt><dd class="col-7">{{ "yes" if organism.verified else "no" }}</dd>
+                    </dl>
+                </div>
+                <div class="col-md-8">
+                    <h5>Aliases</h5>
+                    <p class="desc">Text that resolves to this organism in submissions, ignoring case, spaces and punctuation.</p>
+                    <div class="mb-2">
+                        {% for alias in organism.aliases %}
+                        <span class="badge bg-cemm-blue me-1 mb-1">{{ alias.alias }}
+                            {% if alias.key not in fixed_alias_keys %}
+                            <a href="#" class="text-white ms-1" title="Remove alias"
+                                hx-delete="{{ url_for('remove_organism_alias', organism_id=organism.id, key=alias.key) }}"
+                                _="on htmx:confirm(issueRequest)
+                                    halt the event
+                                    call Swal.fire({
+                                        titleText: {{ ("Remove alias '" ~ alias.alias ~ "'") | hs_string }},
+                                        showDenyButton: true,
+                                        text: 'Proceed?',
+                                        confirmButtonText: 'Yes',
+                                        denyButtonText: 'No'
+                                    })
+                                    if result.isConfirmed issueRequest()"><i class="bi bi-x"></i></a>
+                            {% endif %}
+                        </span>
+                        {% endfor %}
+                    </div>
+                    <form class="d-flex gap-2" hx-post="{{ url_for('add_organism_alias', organism_id=organism.id) }}" style="max-width: 400px;">
+                        <input type="text" name="alias" class="form-control form-control-sm" placeholder="New alias, e.g. hg38" maxlength="128" required>
+                        <button type="submit" class="btn btn-sm btn-primary">Add</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="tab-pane fade" id="organism-samples-tab" role="tabpanel" tabindex="0">
+            <div data-table-loader="smp" hx-get="{{ url_for('render_sample_table', organism_id=organism.id) }}" hx-trigger="intersect once" hx-swap="outerHTML">
+                {{ spinner() }}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock content %}

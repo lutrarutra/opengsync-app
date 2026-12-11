@@ -50,6 +50,10 @@ def visible(model: type, user: models.User) -> sa.ColumnElement[bool] | None:
             )
         )
 
+    # Organisms are a shared vocabulary, picked by every user in submissions
+    if model is models.Organism:
+        return None
+
     if (access_level := _ACCESS_LEVEL.get(model)) is not None:
         return access_level(user.id) >= C.AccessLevel.READ
 

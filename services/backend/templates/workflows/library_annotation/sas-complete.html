@@ -79,7 +79,7 @@
                             <tr>
                                 <th scope="col" class="col-2">Library Name</th>
                                 <th scope="col" class="col-2">Library Type</th>
-                                <th scope="col" class="col-2">Reference</th>
+                                <th scope="col" class="col-2">Organism</th>
                                 {% if "pool" in library_table.columns %}
                                 <th scope="col" class="col-2">Pool</th>
                                 {% endif %}
@@ -103,7 +103,7 @@
                             <tr>
                                 <th scope="row">{{ row["library_name"] }}</th>
                                 <td>{{ row["library_type"] }}</td>
-                                <td>{{ row["genome"] }}</td>
+                                <td>{{ row["organism"] }}</td>
                                 {% if "pool" in library_table %}<td>{{ pool_name(row["pool"]) }}</td>{% endif %}
                                 {% if "protocol_id" in library_table.columns %}<td>{% if notna(row["protocol_id"]) %}{{ protocol_names.get(row["protocol_id"] | int, "") }}{% endif %}</td>{% endif %}
                                 {% if barcode_table is not none %}

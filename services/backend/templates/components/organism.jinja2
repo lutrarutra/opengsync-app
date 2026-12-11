@@ -1,0 +1,9 @@
+{# An organism's name: insiders get a link to its page and see whether it is unverified. #}
+{% macro organism_label(organism, insider=false) -%}
+{%- if insider -%}
+<a href="{{ url_for('organism_page', organism_id=organism.id) }}"{% if organism.scientific_name %} title="{{ organism.scientific_name }}"{% endif %}>{{ organism.name }}</a>
+{%- if not organism.verified %} <span class="badge bg-warning text-dark" title="Created from a submission, not checked yet">unverified</span>{% endif -%}
+{%- else -%}
+<span{% if organism.scientific_name %} title="{{ organism.scientific_name }}"{% endif %}>{{ organism.name }}</span>
+{%- endif -%}
+{%- endmacro %}

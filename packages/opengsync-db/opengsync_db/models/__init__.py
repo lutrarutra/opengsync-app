@@ -34,6 +34,7 @@ from .StatusHistory import OperationRun, StatusChange, ValueChange
 from .ShareToken import ShareToken
 from .DataPath import DataPath
 from .Protocol import Protocol
+from .Organism import Organism, OrganismAlias
 from .APIToken import APIToken
 from .UserPasskey import UserPasskey
 from .TODOComment import TODOComment
@@ -77,6 +78,8 @@ __all__ = [
     "ShareToken",
     "DataPath",
     "Protocol",
+    "Organism",
+    "OrganismAlias",
     "APIToken",
     "UserPasskey",
     "TODOComment",

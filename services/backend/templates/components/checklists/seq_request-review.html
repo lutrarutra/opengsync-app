@@ -1,3 +1,4 @@
+{% from "components/organism.jinja2" import organism_label with context %}
 {% from "components/button.jinja2" import modal_button %}
 {% from "components/legends.jinja2" import index_badge_legend %}
 {% from "components/spinner.jinja2" import spinner %}
@@ -424,7 +425,7 @@
                             <thead>
                                 <th scope="col" class="col-3">Sample</th>
                                 <th scope="col" class="col-3">Project</th>
-                                <th scope="col" class="col-2">Organism (Reference)</th>
+                                <th scope="col" class="col-2">Organism</th>
                                 <th scope="col" class="col-4">Libraries</th>
                             </thead>
                             <tbody>
@@ -434,14 +435,7 @@
                                     <td><a href="{{ url_for('project_page', project_id=sample.project_id, from='seq_request@' + seq_request.id | string) }}" target="_blank">
                                         {{ sample.project.identifier or sample.project.title }}
                                     </a></td>
-                                    <td class="x-scroll-cell">
-                                        <div class="scroll-container">
-                                            {% set request_libraries = sample.library_links | map(attribute="library") | selectattr("seq_request_id", "equalto", seq_request.id) | list %}
-                                            {% for genome_ref in request_libraries | map(attribute="genome_ref") | unique %}
-                                            <span class="badge">{{ genome_ref.display_name }}</span>
-                                            {% endfor %}
-                                        </div>
-                                    </td>
+                                    <td>{{ organism_label(sample.organism, insider=true) }}</td>
                                     <td class="x-scroll-cell">
                                         <div class="scroll-container">
                                             {% for library_link in sample.library_links %}

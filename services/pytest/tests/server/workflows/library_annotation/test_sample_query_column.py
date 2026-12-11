@@ -2,7 +2,7 @@
 
 from opengsync_db import SyncSession, queries as Q, categories as C
 
-from ....db.create_units import create_seq_request
+from ....db.create_units import create_seq_request, organism
 from ._workflow import AnnotationWorkflow, HUMAN, spreadsheet, spreadsheet_rows
 
 COLUMNS = ["Sample Name", "Organism"]
@@ -10,10 +10,10 @@ COLUMNS = ["Sample Name", "Organism"]
 
 def test_existing_samples_by_id_and_new_samples_by_name(client, session: SyncSession, user, user_token):
     project = session.save(Q.project.create(title="Query Column Project", description="existing", owner_id=user.id), flush=True)
-    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
-    rejected = session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED), flush=True)
+    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
+    rejected = session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED, organism_id=organism(session).id), flush=True)
     other_project = session.save(Q.project.create(title="Other Project", description="other", owner_id=user.id), flush=True)
-    other = session.save(Q.sample.create(name="Other_1", project_id=other_project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
+    other = session.save(Q.sample.create(name="Other_1", project_id=other_project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
     session.commit()
 
@@ -41,13 +41,15 @@ def test_existing_samples_by_id_and_new_samples_by_name(client, session: SyncSes
 
     # Back to the samples: the existing sample keeps its id, the new one its name
     back = wf.back("sample-annotation")
-    assert spreadsheet_rows(back) == [[existing.id, HUMAN], ["New_1", HUMAN]]
+    # Organisms are a query column too: their ids, shown by name
+    human_id = organism(session, HUMAN).id
+    assert spreadsheet_rows(back) == [[existing.id, human_id], ["New_1", human_id]]
     assert f'"{existing.id}": "Existing_1"' in back.text  # the editor shows the name of the id
 
 
 def test_new_project_samples_are_all_new(client, session: SyncSession, user, user_token):
     project = session.save(Q.project.create(title="Not Selected Project", description="existing", owner_id=user.id), flush=True)
-    sample = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
+    sample = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
     session.commit()
 

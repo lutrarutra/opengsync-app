@@ -25,7 +25,6 @@ def _library_payload(library: models.Library, **overrides: object) -> dict[str, 
     data = {
         "name": library.sample_name,
         "library_type": str(library.type.id),
-        "genome": str(library.genome_ref.id),
         "status": str(library.status.id),
     }
     data.update({key: str(value) for key, value in overrides.items()})

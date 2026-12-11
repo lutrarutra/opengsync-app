@@ -4,6 +4,7 @@ from opengsync_db import SyncSession, queries as Q, categories as C
 
 from ....db.create_units import create_seq_request
 from ._workflow import (
+    library_organisms,
     AnnotationWorkflow, HUMAN, libraries_by_name, linked_samples, spreadsheet,
     assert_features_only_on_abc_libraries,
 )
@@ -148,7 +149,7 @@ def test_raw_10x_3p_oligo_mux_abc_annotation(
         assert library.type == expected[name]
         assert library.mux_type == C.MUXType.TENX_OLIGO
         assert library.service_type == C.ServiceType.TENX_SC_GEX_3PRIME
-        assert library.genome_ref == C.GenomeRef.HUMAN
+        assert library_organisms(library) == {"Human"}
         assert library.pool_id is None
         assert library.status == C.LibraryStatus.DRAFT
 

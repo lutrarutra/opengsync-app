@@ -34,7 +34,6 @@ def _payload(name: str, **overrides: object) -> dict[str, str]:
     data: dict[str, str] = {
         "name": name,
         "library_type": str(C.LibraryType.BULK_RNA_SEQ.id),
-        "genome": str(C.GenomeRef.CUSTOM.id),
         "status": str(C.LibraryStatus.DRAFT.id),
         "nuclei_isolation": "on",
     }
@@ -81,7 +80,7 @@ def test_edit_form_get_renders_library(
     assert library.sample_name in response.text
     assert 'name="name"' in response.text
     assert 'name="library_type"' in response.text
-    assert 'name="genome"' in response.text
+    assert 'name="genome"' not in response.text  # the organism lives on the sample
     assert 'name="status"' in response.text
     assert 'name="mux_type"' in response.text
     assert 'name="csrf_token"' in response.text
@@ -130,7 +129,6 @@ def test_edit_persists_fields_and_derives_name(
         _payload(
             "Renamed_Library",
             library_type=C.LibraryType.TENX_SC_ATAC.id,
-            genome=C.GenomeRef.MOUSE.id,
             status=C.LibraryStatus.PREPARING.id,
         ),
         token=insider_token,
@@ -147,7 +145,6 @@ def test_edit_persists_fields_and_derives_name(
     assert updated.sample_name == "Renamed_Library"
     assert updated.name == _expected_name("Renamed_Library", C.LibraryType.TENX_SC_ATAC)
     assert updated.type == C.LibraryType.TENX_SC_ATAC
-    assert updated.genome_ref == C.GenomeRef.MOUSE
     assert updated.status == C.LibraryStatus.PREPARING
 
 
@@ -643,7 +640,6 @@ def test_edit_persists_every_field(
         _payload(
             "Every_Field_Library",
             library_type=C.LibraryType.TENX_SC_ATAC.id,
-            genome=C.GenomeRef.MOUSE.id,
             status=C.LibraryStatus.PREPARING.id,
             mux_type=C.MUXType.TENX_FLEX_PROBE.id,
             protocol=protocol.id,
@@ -657,7 +653,6 @@ def test_edit_persists_every_field(
     assert library.sample_name == "Every_Field_Library"
     assert library.name == _expected_name("Every_Field_Library", C.LibraryType.TENX_SC_ATAC)
     assert library.type == C.LibraryType.TENX_SC_ATAC
-    assert library.genome_ref == C.GenomeRef.MOUSE
     assert library.status == C.LibraryStatus.PREPARING
     assert library.mux_type == C.MUXType.TENX_FLEX_PROBE
     assert library.protocol_id == protocol.id
@@ -669,7 +664,6 @@ def _prefill_library(session: SyncSession, user: models.User) -> tuple[models.Li
     protocol = create_protocol(session)
     library.sample_name = f"Prefill_{uuid.uuid4().hex[:6]}"
     library.type = C.LibraryType.TENX_SC_ATAC
-    library.genome_ref = C.GenomeRef.MOUSE
     library.status = C.LibraryStatus.PREPARING
     library.mux_type = C.MUXType.TENX_FLEX_PROBE
     library.protocol_id = protocol.id
@@ -693,7 +687,6 @@ def test_edit_form_prefills_every_field(
     text = response.text
     assert re.search(rf'<input[^>]*\bvalue="{re.escape(library.sample_name)}"[^>]*\bname="name"', text)
     assert _selected_option(text, "library_type") == str(C.LibraryType.TENX_SC_ATAC.id)
-    assert _selected_option(text, "genome") == str(C.GenomeRef.MOUSE.id)
     assert _selected_option(text, "status") == str(C.LibraryStatus.PREPARING.id)
     assert _selected_option(text, "mux_type") == str(C.MUXType.TENX_FLEX_PROBE.id)
     assert _selected_option(text, "protocol") == str(protocol.id)

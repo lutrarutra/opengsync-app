@@ -240,7 +240,6 @@ def _create_library(session: SyncSession, seq_request, user, **kwargs):
         owner_id=user.id,
         seq_request_id=seq_request.id,
         library_type=C.LibraryType.BULK_RNA_SEQ,
-        genome_ref=C.GenomeRef.CUSTOM,
         service_type=C.ServiceType.CUSTOM,
         clone_number=0,
         status=C.LibraryStatus.DRAFT,

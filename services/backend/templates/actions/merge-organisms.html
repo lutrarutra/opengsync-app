@@ -1,0 +1,26 @@
+<div class="modal-content" id="merge-organisms-form-container">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Merge Organism '{{ form.organism.name }}'</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    </div>
+    <div class="modal-body">
+        <div class="help">
+            <ul>
+                <li>The {{ form.num_samples }} sample{{ 's' if form.num_samples != 1 else '' }} of '{{ form.organism.name }}' move to the organism selected below.</li>
+                <li>'{{ form.organism.name }}' and its aliases become aliases of that organism, so submissions using them resolve to it from now on.</li>
+                <li>'{{ form.organism.name }}' is deleted. The target keeps its own names; it takes the tax id and scientific name of '{{ form.organism.name }}' only if it has none.</li>
+            </ul>
+        </div>
+        {{ form.csrf_token.render() }}
+        {{ form.target.render() }}
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id"></div>
+        <div class="footer-info"></div>
+        <div class="footer-controls">
+            <button class="btn btn-warning"
+            hx-include="#merge-organisms-form-container" hx-target="#merge-organisms-form-container" hx-swap="outerHTML"
+            hx-post="{{ form.post_url }}">Merge</button>
+        </div>
+    </div>
+</div>

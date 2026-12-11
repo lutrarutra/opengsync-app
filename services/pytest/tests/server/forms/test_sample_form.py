@@ -6,11 +6,12 @@ sequencing-request flows, not here.
 
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from ...db.create_units import create_group, create_project, create_sample
+from ...db.create_units import create_group, create_project, create_sample, organism
 from .._http import (
     assert_flash,
     assert_form_invalid,
@@ -29,9 +30,19 @@ def _edit_path(sample_id: int) -> str:
     return EDIT.format(sample_id=sample_id)
 
 
-def _payload(name: str, status: int | None = None) -> dict[str, str]:
-    """``status`` defaults to unchanged for samples from ``create_sample`` (no status)."""
-    data: dict[str, str] = {"name": name}
+# The organism of samples from ``create_sample`` (Human); the form posts it prefilled
+_organism_id: int | None = None
+
+
+@pytest.fixture(autouse=True)
+def _sample_organism(session: SyncSession) -> None:
+    global _organism_id
+    _organism_id = organism(session).id
+
+
+def _payload(name: str, status: int | None = None, organism_id: int | None = None) -> dict[str, str]:
+    """``status`` defaults to unchanged for samples from ``create_sample`` (no status), the organism to theirs."""
+    data: dict[str, str] = {"name": name, "organism": str(organism_id or _organism_id)}
     if status is not None:
         data["status"] = str(status)
     return data
@@ -515,7 +526,7 @@ def test_edit_persists_every_field(
     user,
     insider_token: str,
 ):
-    """Every editable field (name, status) posted by an insider lands in the DB."""
+    """Every editable field (name, status, organism) posted by an insider lands in the DB."""
     project = create_project(session, user)
     sample = create_sample(session, user, project)
     sample.status = C.SampleStatus.WAITING_DELIVERY
@@ -525,7 +536,7 @@ def test_edit_persists_every_field(
     response = post_form(
         client,
         _edit_path(sample.id),
-        _payload("Every_Field_Edited", new_status.id),
+        _payload("Every_Field_Edited", new_status.id, organism_id=organism(session, "Mouse").id),
         token=insider_token,
     )
 
@@ -534,6 +545,7 @@ def test_edit_persists_every_field(
     session.refresh(sample)
     assert sample.name == "Every_Field_Edited"
     assert sample.status == new_status
+    assert sample.organism.name == "Mouse"
     # untouched relations are not wiped
     assert sample.project_id == project.id
     assert sample.owner_id == user.id

@@ -30,6 +30,7 @@ from .SampleAttributeTableAction import SampleAttributeTableAction
 from .MergeProjectsAction import MergeProjectsAction
 from .MergeUsersAction import MergeUsersAction
 from .MergeAffiliationValuesAction import MergeAffiliationValuesAction
+from .MergeOrganismsAction import MergeOrganismsAction
 from .BarcodeConstraintsAction import BarcodeConstraintsAction
 from . import dist_reads, lane_pools, load_flowcell, edit_kit_actions
 
@@ -67,6 +68,7 @@ __all__ = [
     "MergeProjectsAction",
     "MergeUsersAction",
     "MergeAffiliationValuesAction",
+    "MergeOrganismsAction",
     "BarcodeConstraintsAction",
     "dist_reads",
     "edit_kit_actions",

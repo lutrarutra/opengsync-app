@@ -2,7 +2,7 @@ import pytest
 
 from opengsync_db import SyncSession, actions, categories as C, models, queries as Q
 
-from .create_units import create_library, create_project, create_sample, create_seq_request, create_user
+from .create_units import create_library, create_project, create_sample, create_seq_request, create_user, organism
 
 
 def test_project_split_moves_selected_samples_and_sets_destination_status(session: SyncSession):
@@ -33,8 +33,8 @@ def test_project_split_merges_duplicate_sample_and_skips_duplicate_library_link(
     user = create_user(session)
     source = create_project(session, user)
     destination = create_project(session, user)
-    source_sample = session.save(Q.sample.create("shared", user.id, source.id, None), flush=True)
-    destination_sample = session.save(Q.sample.create("shared", user.id, destination.id, None), flush=True)
+    source_sample = session.save(Q.sample.create("shared", user.id, source.id, None, organism(session).id), flush=True)
+    destination_sample = session.save(Q.sample.create("shared", user.id, destination.id, None, organism(session).id), flush=True)
     source_sample.set_attribute("condition", "treated", C.AttributeType.CONDITION)
     destination_sample.set_attribute("condition", "treated", C.AttributeType.CONDITION)
     request = create_seq_request(session, user)
@@ -64,8 +64,8 @@ def test_project_split_attribute_conflict_is_preflighted_without_mutation(sessio
     user = create_user(session)
     source = create_project(session, user)
     destination = create_project(session, user)
-    source_sample = session.save(Q.sample.create("shared", user.id, source.id, None), flush=True)
-    destination_sample = session.save(Q.sample.create("shared", user.id, destination.id, None), flush=True)
+    source_sample = session.save(Q.sample.create("shared", user.id, source.id, None, organism(session).id), flush=True)
+    destination_sample = session.save(Q.sample.create("shared", user.id, destination.id, None, organism(session).id), flush=True)
     source_sample.set_attribute("condition", "treated", C.AttributeType.CONDITION)
     destination_sample.set_attribute("condition", "control", C.AttributeType.CONDITION)
     session.flush()

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from opengsync_db import SyncSession, categories as C, queries as Q
 
 from ._http import get
+from ..db.create_units import organism
 
 
 QUERY_URL = "/htmx/samples/query"
@@ -16,7 +17,7 @@ def _project_with_samples(session: SyncSession, user, statuses: dict[str, C.Samp
     title = f"Sample Query Project {uuid.uuid4().hex[:8]}"
     project = session.save(Q.project.create(title=title, description="query", owner_id=user.id), flush=True)
     samples = {
-        name: session.save(Q.sample.create(name=name, project_id=project.id, owner_id=user.id, status=status), flush=True)
+        name: session.save(Q.sample.create(name=name, project_id=project.id, owner_id=user.id, status=status, organism_id=organism(session).id), flush=True)
         for name, status in statuses.items()
     }
     session.commit()

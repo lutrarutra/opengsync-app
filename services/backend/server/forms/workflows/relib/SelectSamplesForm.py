@@ -46,7 +46,6 @@ class SelectSamplesForm(RelibWorkflowStep):
                 "library_name": [],
                 "library_type_id": [],
                 "service_type_id": [],
-                "genome_id": [],
                 "nuclei_isolation": [],
                 "protocol_id": [],
             }
@@ -67,7 +66,6 @@ class SelectSamplesForm(RelibWorkflowStep):
                 library_table_data["library_name"].append(library.name)
                 library_table_data["library_type_id"].append(library.type.id)
                 library_table_data["service_type_id"].append(library.service_type.id)
-                library_table_data["genome_id"].append(library.genome_ref.id)
                 library_table_data["nuclei_isolation"].append("Yes" if library.nuclei_isolation else "No")
                 library_table_data["protocol_id"].append(library.protocol_id)
 

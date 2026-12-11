@@ -6,7 +6,6 @@ from .ExperimentStatus import ExperimentStatus
 from .FeatureType import FeatureType
 from .MediaFileType import MediaFileType
 from .FlowCellType import FlowCellType
-from .GenomeRef import GenomeRef
 from .HTTPResponse import HTTPResponse
 from .LibraryStatus import LibraryStatus
 from .LibraryType import LibraryType
@@ -50,7 +49,6 @@ __all__ = [
     "FeatureType",
     "MediaFileType",
     "FlowCellType",
-    "GenomeRef",
     "HTTPResponse",
     "LibraryStatus",
     "LibraryType",

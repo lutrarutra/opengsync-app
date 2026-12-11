@@ -11,6 +11,9 @@
                 {{ form.name.render("col-6") }}
                 {{ status_change(form.status, form.status_comment, form.sample.status.id if form.sample and form.sample.status else none, "col-6") }}
             </div>
+            <div class="row">
+                {{ form.organism.render("col-6") }}
+            </div>
         </div>
     </div>
     <div class="modal-footer">

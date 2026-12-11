@@ -1,4 +1,4 @@
-from typing import Optional, TYPE_CHECKING, ClassVar, Any
+from typing import TYPE_CHECKING, ClassVar, Any
 from datetime import datetime
 from dataclasses import dataclass
 
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .User import User
     from .SeqRequest import SeqRequest
     from .MediaFile import MediaFile
+    from .Organism import Organism
 
 
 @dataclass
@@ -52,15 +53,19 @@ class Sample(Base):
     name: Mapped[str] = mapped_column(sa.String(64), nullable=False, index=True)
     status: Mapped[SampleStatus | None] = mapped_column(EnumColumn[SampleStatus](SampleStatus), nullable=True, name="status_id", key="status", active_history=True)
 
-    qubit_concentration: Mapped[Optional[float]] = mapped_column(sa.Float, nullable=True, default=None)
-    avg_fragment_size: Mapped[Optional[int]] = mapped_column(sa.Integer, nullable=True, default=None)
-    timestamp_stored_utc: Mapped[Optional[datetime]] = mapped_column(sa.DateTime(timezone=True), nullable=True, default=None)
+    qubit_concentration: Mapped[float | None] = mapped_column(sa.Float, nullable=True, default=None)
+    avg_fragment_size: Mapped[int | None] = mapped_column(sa.Integer, nullable=True, default=None)
+    timestamp_stored_utc: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True, default=None)
 
     project_id: Mapped[int] = mapped_column(sa.ForeignKey("project.id"), nullable=False)
     project: Mapped["Project"] = relationship("Project", back_populates="samples", lazy="select")
 
-    ba_report_id: Mapped[Optional[int]] = mapped_column(sa.ForeignKey("media_file.id", ondelete="SET NULL"), nullable=True, default=None)
-    ba_report: Mapped[Optional["MediaFile"]] = relationship("MediaFile", lazy="select")
+    # The organism the sample is analysed against; an organism with samples can only be merged away, not deleted
+    organism_id: Mapped[int] = mapped_column(sa.ForeignKey("organism.id", ondelete="RESTRICT"), nullable=False, index=True)
+    organism: Mapped["Organism"] = relationship("Organism", back_populates="samples", lazy="select")
+
+    ba_report_id: Mapped[int | None] = mapped_column(sa.ForeignKey("media_file.id", ondelete="SET NULL"), nullable=True, default=None)
+    ba_report: Mapped["MediaFile | None"] = relationship("MediaFile", lazy="select")
     
     plate_links: Mapped[list[links.SamplePlateLink]] = relationship("SamplePlateLink", back_populates="sample", lazy="select")
 

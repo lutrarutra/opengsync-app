@@ -10,16 +10,10 @@
             </ul>
         </li>
         <li>
-            <b>Genome</b>:
+            <b>Organism</b>:
             <ul>
-                <li>Specifies the reference genome used in downstream</li>
-                <li>
-                    {% for genome_ref in C.GenomeRef.as_list() %}
-                    <span {{ tooltip(genome_ref.organism_latin_name) }} style="cursor: help;" class="badge bg-cemm-blue">
-                        {{ genome_ref.display_name }}
-                    </span>
-                    {% endfor %}
-                </li>
+                <li>The organism whose reference genome is used downstream, e.g. <i>Human</i> or <i>Mouse</i>.</li>
+                <li>Common names, scientific names (e.g. <i>Homo sapiens</i>), genome builds (e.g. <i>hg38</i>) and NCBI tax ids are recognized. Any other organism can be typed by name.</li>
             </ul>
         </li>
         <li>

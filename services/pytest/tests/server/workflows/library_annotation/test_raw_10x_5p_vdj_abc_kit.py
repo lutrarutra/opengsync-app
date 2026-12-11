@@ -4,6 +4,7 @@ from opengsync_db import SyncSession, queries as Q, categories as C
 
 from ....db.create_units import create_seq_request
 from ._workflow import (
+    library_organisms,
     AnnotationWorkflow, HUMAN, MOUSE, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows,
     assert_features_only_on_abc_libraries,
 )
@@ -88,7 +89,7 @@ def test_raw_10x_5p_vdj_abc_kit_annotation(
         assert library.sample_name == sample
         assert library.mux_type is None
         assert library.nuclei_isolation is True
-        assert library.genome_ref == (C.GenomeRef.MOUSE if sample == "Mouse_1" else C.GenomeRef.HUMAN)
+        assert library_organisms(library) == ({"Mouse"} if sample == "Mouse_1" else {"Human"})
         assert linked_samples(library) == {sample: None}
 
     def features(sample: str) -> list[str]:

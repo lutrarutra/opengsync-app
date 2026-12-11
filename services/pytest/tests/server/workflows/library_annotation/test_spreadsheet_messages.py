@@ -30,13 +30,13 @@ def _workflow(client, session: SyncSession, user, token: str) -> AnnotationWorkf
 def test_sample_errors_use_headers_and_row_order(client, session: SyncSession, user, user_token):
     wf = _workflow(client, session, user, user_token)
     response = wf.post("sample-annotation", spreadsheet_payload(["Sample Name", "Organism"], [
-        ["dup_sample", MOUSE], ["dup_sample", MOUSE], ["no_organism", ""], ["bad_organism", "mouse"],
+        ["dup_sample", MOUSE], ["dup_sample", MOUSE], ["no_organism", ""], ["bad_organism", "X"],
     ]), status=202, next_step="sample-annotation")
 
     errors = _errors(response)
     assert errors, response.text
     text = " ".join(errors)
-    for internal in ("sample_id", "sample_name", "genome_id"):
+    for internal in ("sample_id", "sample_name", "organism_id", "organism_name"):
         assert f"'{internal}'" not in text
     assert "'Sample Name'" in text and "'Organism'" in text
     rows = [int(re.match(r"Row (\d+)", e).group(1)) for e in errors]

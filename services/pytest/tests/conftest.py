@@ -9,11 +9,20 @@ import pytest
 import sqlalchemy as sa
 from pydantic import SecretStr
 
-from opengsync_db import SyncDBHandler, SyncSession, queries as Q
+from sqlalchemy import orm
+
+from opengsync_db import SyncDBHandler, SyncSession, queries as Q, models
 from opengsync_db.models.Base import Base
 from opengsync_db.categories import UserRole
 
 PASSWORD = "testpassword"
+
+# A few of the organisms the sample_organism migration seeds (create_all does not run migrations)
+SEED_ORGANISMS = [
+    dict(name="Human", scientific_name="Homo sapiens", tax_id=9606, aliases=["hs", "hg38", "GRCh38"]),
+    dict(name="Mouse", scientific_name="Mus musculus", tax_id=10090, aliases=["mm", "mm10", "GRCm39"]),
+    dict(name="Metagenome", tax_id=256318, aliases=["metatranscriptome"]),
+]
 # Minimum bcrypt cost. Verification uses the cost embedded in the hash, so this also keeps
 # logins fast; the production default (12) costs ~250ms per hash or check.
 BCRYPT_ROUNDS = 4
@@ -39,6 +48,9 @@ def _template_db(_admin_engine: sa.Engine):
     with engine.begin() as conn:
         conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
         Base.metadata.create_all(conn)
+    with orm.Session(engine) as seed_session, seed_session.begin():
+        for organism in SEED_ORGANISMS:
+            seed_session.add(Q.organism.create(**organism, verified=True))
     # CREATE DATABASE ... TEMPLATE refuses to copy a database that has open connections.
     engine.dispose()
 

@@ -25,13 +25,10 @@
         </li>
         <li><b>Sequencing Depth</b> <span class="desc">10X: number of cells in thousands / Non-10X: number of reads in millions. Specify numbers only!</span></li>
         <li>
-            <b>Genome</b> <span class="desc">Specifies the reference genome used in downstream</span>:
+            <b>Organism</b> <span class="desc">The organism whose reference genome is used downstream</span>:
             <div>
-                {% for genome_ref in C.GenomeRef.as_list() %}
-                <span {{ tooltip(genome_ref.organism_latin_name) }} style="cursor: help;" class="badge bg-cemm-blue">
-                    {{ genome_ref.display_name }}
-                </span>
-                {% endfor %}
+                E.g. <i>Human</i> or <i>Mouse</i>. Common names, scientific names (e.g. <i>Homo sapiens</i>), genome builds
+                (e.g. <i>hg38</i>) and NCBI tax ids are recognized. Any other organism can be typed by name.
             </div>
         </li>
     </ul>

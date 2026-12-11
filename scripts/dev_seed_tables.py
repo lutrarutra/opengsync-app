@@ -22,7 +22,7 @@ sys.path.insert(0, "/app/services/backend")
 
 from opengsync_db import SyncDBHandler, queries as Q, models  # noqa: E402
 from opengsync_db.categories import (  # noqa: E402
-    UserRole, GroupType, AffiliationType, DataDeliveryMode, ReadType, SubmissionType, LibraryType, GenomeRef,
+    UserRole, GroupType, AffiliationType, DataDeliveryMode, ReadType, SubmissionType, LibraryType,
     ServiceType, LibraryStatus, PoolType, IndexType, ProjectStatus,
 )
 from server.core.secrets import BcryptCompat  # noqa: E402
@@ -104,13 +104,16 @@ def main() -> None:
                 contact_email=owner.email, seq_request_id=seq_request.id, pool_type=PoolType.EXTERNAL, clone_number=0,
             ), flush=True)
             prefix = title.split()[1].upper()
+            # Seeded by the sample_organism migration
+            organism = session.get_one(Q.organism.select(name="Human"))
             for i, (suffix, library_type, status, (index_name, i7, i5)) in enumerate(LIBRARIES):
                 sample = session.save(Q.sample.create(
                     name=f"{prefix}_{suffix.split('_')[0]}", owner_id=owner.id, project_id=project.id, status=None,
+                    organism_id=organism.id,
                 ), flush=True)
                 library = session.save(Q.library.create(
                     name=f"{prefix}_{suffix}", sample_name=sample.name, owner_id=owner.id,
-                    seq_request_id=seq_request.id, library_type=library_type, genome_ref=GenomeRef.CUSTOM,
+                    seq_request_id=seq_request.id, library_type=library_type,
                     service_type=ServiceType.CUSTOM, clone_number=0, status=status,
                 ), flush=True)
                 library.index_type = IndexType.DUAL_INDEX

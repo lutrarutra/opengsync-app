@@ -3,7 +3,7 @@
 from opengsync_db import SyncSession, categories as C
 
 from ....db.create_units import create_seq_request
-from ._workflow import AnnotationWorkflow, HUMAN, MOUSE, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows
+from ._workflow import AnnotationWorkflow, HUMAN, MOUSE, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows, library_organisms
 
 L = C.LibraryType
 LABEL = dict(C.LibraryType.as_selectable())  # the dropdown submits display labels
@@ -63,7 +63,7 @@ def test_raw_custom_assay_annotation(
     for name, library in libraries.items():
         sample = "Custom_A" if name.startswith("Custom_A") else "Custom_B"
         assert library.service_type == C.ServiceType.CUSTOM
-        assert library.genome_ref == (C.GenomeRef.HUMAN if sample == "Custom_A" else C.GenomeRef.MOUSE)
+        assert library_organisms(library) == ({"Human"} if sample == "Custom_A" else {"Mouse"})
         assert library.mux_type is None
         assert linked_samples(library) == {sample: None}
 

@@ -1,3 +1,4 @@
+{% from "components/organism.jinja2" import organism_label with context %}
 {% from "components/status_badge.jinja2" import status_badge %}
 {% from "components/contextmenu.jinja2" import row_menu %}
 {% from "components/tooltip.jinja2" import tooltip %}
@@ -13,6 +14,7 @@
     }}>
         <a href="{{ url_for('sample_page', sample_id=sample.id, from='seq_request@' + seq_request.id | string) }}">{{ sample.name }}</a>
     </td>
+    <td>{{ organism_label(sample.organism, current_user.is_insider) }}</td>
     {% if seq_request.submission_type == C.SubmissionType.RAW_SAMPLES %}
     <td>{{ status_badge(sample.status) }}</td>
     {% endif %}

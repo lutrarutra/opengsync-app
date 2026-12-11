@@ -31,6 +31,7 @@ class SampleTable(Table):
         orm.selectinload(S.library_links).selectinload(models.links.SampleLibraryLink.library),
         orm.selectinload(S.owner),
         orm.selectinload(S.project),
+        orm.selectinload(S.organism),
         orm.with_expression(S._num_libraries, S.num_libraries.expression),
     )
     columns = [
@@ -43,6 +44,14 @@ class SampleTable(Table):
             filter=Entity(
                 models.Project, via=S.project, option=query_options.project_option,
                 search=(models.Project.title, models.Project.identifier),
+            ),
+        ),
+        Col(
+            "organism", "Organism", size=3,
+            sort=related(S.organism, models.Organism.name),
+            search=Text(models.Organism.name, via=S.organism),
+            filter=Entity(
+                models.Organism, via=S.organism, option=query_options.organism_option, search=(models.Organism.name,),
             ),
         ),
         Col("status", "Status", sort=True, filter=Enum(C.SampleStatus, nullable=True), size=3),
@@ -76,27 +85,31 @@ class SampleTable(Table):
     _browse: dict[str, Any] = dict(row_template="components/tables/rows/browse-sample.html", dom_id="select-samples-table", url_state=False)
     variants = {
         "default": Variant(
-            ["id", "name", "status", "owner", "num_libraries"], "components/tables/rows/sample.html", dom_id="sample-table",
+            ["id", "name", "organism", "status", "owner", "num_libraries"], "components/tables/rows/sample.html", dom_id="sample-table",
         ),
         "library": Variant(
             ["id", "name", "status", "owner"], "components/tables/rows/library-sample.html",
             dom_id="library-sample-table", actions=True,
         ),
         "project": Variant(
-            ["id", "name", "library_types", "status", "owner", "num_libraries"], "components/tables/rows/project-sample.html",
+            ["id", "name", "organism", "library_types", "status", "owner", "num_libraries"], "components/tables/rows/project-sample.html",
             dom_id="project-sample-table",
         ),
         "seq_request": Variant(
-            ["id", "name", "project", "library_types"], "components/tables/rows/seq_request-sample.html",
+            ["id", "name", "organism", "project", "library_types"], "components/tables/rows/seq_request-sample.html",
             dom_id="seq_request-sample-table", actions=True,
         ),
         "seq_request-raw": Variant(
-            ["id", "name", "status", "project", "library_types"], "components/tables/rows/seq_request-sample.html",
+            ["id", "name", "organism", "status", "project", "library_types"], "components/tables/rows/seq_request-sample.html",
             dom_id="seq_request-sample-table", actions=True,
         ),
         "lab_prep": Variant(
             ["id", "name", "status", "owner", "num_libraries"], "components/tables/rows/lab_prep-sample.html",
             dom_id="lab_prep-sample-table",
+        ),
+        "organism": Variant(
+            ["id", "name", "project", "status", "owner"], "components/tables/rows/organism-sample.html",
+            dom_id="organism-sample-table",
         ),
         "browse": Variant(["id", "name", "status"], **_browse),
         "browse-qubit-measure": Variant(["id", "name", "status", "qubit_concentration"], **_browse),
@@ -110,6 +123,7 @@ def render_sample_table(
     lab_prep_id: int | None = Query(None, description="Optional lab prep ID to filter samples"),
     project_id: int | None = Query(None, description="Optional project ID to filter samples"),
     seq_request_id: int | None = Query(None, description="Optional seq request ID to filter samples"),
+    organism_id: int | None = Query(None, description="Optional organism ID to filter samples (insiders)"),
     browse: str | None = Query(None, description="Optional browse context to filter samples"),
     state: TableState = Depends(SampleTable.params),
     current_user: models.User = Depends(dependencies.require_user),
@@ -142,6 +156,11 @@ def render_sample_table(
         if not current_user.is_insider:
             raise exc.NoPermissionsException("You do not have permission to view samples for this lab prep.")
         table.use("lab_prep", lab_prep_id=lab_prep_id, lab_prep=session.get_one(Q.lab_prep.select(id=lab_prep_id)))
+    elif organism_id is not None:
+        if not current_user.is_insider:
+            raise exc.NoPermissionsException("You do not have permission to view samples by organism.")
+        stmt = stmt.where(models.Sample.organism_id == organism_id)
+        table.use("organism", organism_id=organism_id)
     elif not current_user.is_insider:
         stmt = Q.sample.select(viewer_id=current_user.id, statement=stmt)
 

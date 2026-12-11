@@ -12,12 +12,14 @@ def create(
     owner_id: int,
     project_id: int,
     status: SampleStatus | None,
+    organism_id: int,
 ) -> Sample:
     return Sample(
         name=name.strip(),
         project_id=project_id,
         owner_id=owner_id,
         status=status,
+        organism_id=organism_id,
     )
 
 

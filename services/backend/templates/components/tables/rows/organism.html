@@ -1,0 +1,27 @@
+{% from "components/contextmenu.jinja2" import context_menu %}
+{% for organism in rows %}
+<tr>
+    <th scope="row">{{ organism.id }}</th>
+    <td class="cm-callback" {{
+        context_menu([{"type": "copy", "value": organism.name, "label": "Copy Name"}])
+    }}>
+        <a href="{{ url_for('organism_page', organism_id=organism.id) }}">{{ organism.name }}</a>
+    </td>
+    <td><i>{{ organism.scientific_name or "" }}</i></td>
+    <td>
+        {% if organism.tax_id %}
+        <a href="https://www.ncbi.nlm.nih.gov/datasets/taxonomy/{{ organism.tax_id }}/" target="_blank" rel="noopener">{{ organism.tax_id }}</a>
+        {% endif %}
+    </td>
+    <td>
+        {% if organism.verified %}<i class="bi bi-check-circle text-success" title="Verified"></i>
+        {% else %}<span class="badge bg-warning text-dark">unverified</span>{% endif %}
+    </td>
+    <td>{{ organism.num_samples }}</td>
+    <td class="x-scroll-cell">
+        <div class="scroll-container">
+            {% for alias in organism.aliases %}<span class="badge">{{ alias.alias }}</span> {% endfor %}
+        </div>
+    </td>
+</tr>
+{% endfor %}

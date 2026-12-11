@@ -27,7 +27,6 @@ TABLE_COLUMNS = [
     "Sample Name",
     "Library Name",
     "Library Type",
-    "Genome",
     "Assay/Service Type",
     "Nuclei",
 ]
@@ -124,7 +123,6 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
                 "Sample_A_Updated",
                 library_a.name,
                 C.LibraryType.WGS.display_name,
-                C.GenomeRef.MOUSE.display_name,
                 C.ServiceType.WGS.display_name,
                 "Yes",
             ],
@@ -133,7 +131,6 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
                 "Sample_B_Updated",
                 "Renamed_BULKRNA",
                 C.LibraryType.BULK_RNA_SEQ.display_name,
-                C.GenomeRef.HUMAN.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
             ],
@@ -151,7 +148,6 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
     assert updated_a.sample_name == "Sample_A_Updated"
     assert updated_a.name == "Sample_A_WGS"
     assert updated_a.type == C.LibraryType.WGS
-    assert updated_a.genome_ref == C.GenomeRef.MOUSE
     assert updated_a.service_type == C.ServiceType.WGS
     assert updated_a.nuclei_isolation is True
     assert updated_b.sample_name == "Sample_B_Updated"
@@ -206,7 +202,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
             library_a.sample_name,
             library_a.name,
             C.LibraryType.BULK_RNA_SEQ.display_name,
-            C.GenomeRef.HUMAN.display_name,
             C.ServiceType.BULK_RNA_SEQ.display_name,
         ]],
     )
@@ -224,7 +219,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
             library_a.sample_name,
             library_a.name,
             "Not a library type",
-            C.GenomeRef.HUMAN.display_name,
             C.ServiceType.BULK_RNA_SEQ.display_name,
             "No",
         ],
@@ -246,7 +240,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
                 library_a.sample_name,
                 library_a.name,
                 C.LibraryType.BULK_RNA_SEQ.display_name,
-                C.GenomeRef.HUMAN.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
             ],
@@ -329,7 +322,6 @@ def test_relib_lab_prep_context_redirects_to_lab_prep(
                 library.sample_name,
                 library.name,
                 C.LibraryType.BULK_RNA_SEQ.display_name,
-                C.GenomeRef.HUMAN.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
             ],
@@ -372,7 +364,6 @@ def _row_with_protocol(library, protocol: int | str | None) -> list[object]:
         library.sample_name,
         library.name,
         C.LibraryType.BULK_RNA_SEQ.display_name,
-        C.GenomeRef.HUMAN.display_name,
         C.ServiceType.BULK_RNA_SEQ.display_name,
         "No",
         protocol,

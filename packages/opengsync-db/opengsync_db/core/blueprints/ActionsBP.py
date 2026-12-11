@@ -136,7 +136,6 @@ class ActionsBP(DBBlueprint):
             library_type=library.type,
             seq_request_id=seq_request_id,
             owner_id=library.owner_id,
-            genome_ref=library.genome_ref,
             service_type=library.service_type,
             mux_type=library.mux_type,
             properties=library.properties,

@@ -74,7 +74,7 @@ def test_simple_raw_bulk_rna_seq_annotation(
     })
     assert session.first(Q.project.select(title=project_title)) is None
 
-    human = C.GenomeRef.HUMAN.display_name
+    human = "Human"
     sample_columns = ["Sample Name", "Organism"]
     sample_name_max = models.Sample.name.type.length
 
@@ -85,7 +85,7 @@ def test_simple_raw_bulk_rna_seq_annotation(
         "columns": '["Sample Name", "Organism"]',
     }, status=202)  # invalid spreadsheet JSON
     post("sample-annotation", spreadsheet_payload(["Organism"], [[human]]), status=202)  # missing Sample Name column
-    post("sample-annotation", spreadsheet_payload(["Sample Name"], [["Sample_A"]]), status=202)  # missing Genome column
+    post("sample-annotation", spreadsheet_payload(["Sample Name"], [["Sample_A"]]), status=202)  # missing Organism column
     post("sample-annotation", spreadsheet_payload(sample_columns, [
         ["", human],
         ["Sample_B", human],
@@ -109,11 +109,11 @@ def test_simple_raw_bulk_rna_seq_annotation(
     post("sample-annotation", spreadsheet_payload(sample_columns, [
         ["Sample_A", ""],
         ["Sample_B", human],
-    ]), status=202)  # missing genome
+    ]), status=202)  # missing organism
     post("sample-annotation", spreadsheet_payload(sample_columns, [
-        ["Sample_A", "Martian"],
+        ["Sample_A", "X"],
         ["Sample_B", human],
-    ]), status=202)  # genome is not a known reference
+    ]), status=202)  # a new organism name needs at least 2 characters (unknown names are accepted as new organisms)
     post("sample-annotation", spreadsheet_payload(sample_columns, [
         ["Sample_B", human],
         ["Sample_B", human],

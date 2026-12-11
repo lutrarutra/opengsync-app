@@ -1,3 +1,4 @@
+{% from "components/organism.jinja2" import organism_label with context %}
 {% from "components/status_badge.jinja2" import status_badge %}
 {% from "components/contextmenu.jinja2" import context_menu %}
 {% for sample in rows %}
@@ -8,6 +9,7 @@
             {"type": "copy", "value": sample.name, "label": "Copy Name"},
         ])
     }}><a href="{{ url_for('sample_page', sample_id=sample.id, from='project@' + project.id | string) }}">{{ sample.name }}</a></td>
+    <td>{{ organism_label(sample.organism, current_user.is_insider) }}</td>
     <td class="x-scroll-cell">
         <div class="scroll-container">
             {% for library_link in sample.library_links %}

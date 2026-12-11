@@ -7,7 +7,7 @@ from opengsync_db import SyncSession, models, actions, queries as Q
 
 from opengsync_db.categories import (
     LibraryType, DataDeliveryMode, UserRole, FeatureType, ExperimentWorkFlow, SequencerModel,
-    ReadType, ExperimentStatus, PoolType, SubmissionType, MediaFileType, GenomeRef, ServiceType,
+    ReadType, ExperimentStatus, PoolType, SubmissionType, MediaFileType, ServiceType,
     GroupType, LibraryStatus, KitType, IndexType, RunStatus, TaskStatus, FlowCellType,
     LabChecklistType,
 )
@@ -62,13 +62,23 @@ def create_seq_request(
     ), flush=True)
 
 
-def create_sample(session: SyncSession, user: models.User, project: models.Project) -> models.Sample:
+def organism(session: SyncSession, name: str = "Human") -> models.Organism:
+    """A seeded organism (tests/conftest.py SEED_ORGANISMS), or a new verified one with that name."""
+    if (found := session.first(Q.organism.select(name=name))) is not None:
+        return found
+    return session.save(Q.organism.create(name=name, verified=True), flush=True)
+
+
+def create_sample(
+    session: SyncSession, user: models.User, project: models.Project, organism_name: str = "Human",
+) -> models.Sample:
     _uuid = str(uuid.uuid1())
     return session.save(Q.sample.create(
         name=_uuid,
         owner_id=user.id,
         project_id=project.id,
         status=None,
+        organism_id=organism(session, organism_name).id,
     ), flush=True)
 
 
@@ -80,7 +90,6 @@ def create_library(session: SyncSession, user: models.User, seq_request: models.
         owner_id=user.id,
         seq_request_id=seq_request.id,
         library_type=LibraryType.BULK_RNA_SEQ,
-        genome_ref=GenomeRef.CUSTOM,
         service_type=ServiceType.CUSTOM,
         clone_number=0,
         status=LibraryStatus.DRAFT

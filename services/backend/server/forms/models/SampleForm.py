@@ -30,6 +30,9 @@ class SampleForm(HTMXForm):
     status = inputs.selectable.SelectableInputField(
         "Status", required=False, options=C.SampleStatus.as_selectable(),
     )
+    organism = inputs.searchable.SearchableInputField(
+        "Organism", route="search_organisms", placeholder="Search organisms…",
+    )
 
     def __init__(self, sample: models.Sample) -> None:
         super().__init__()
@@ -60,6 +63,8 @@ class SampleForm(HTMXForm):
             form: "SampleForm" = Depends(SampleForm.Init())
         ):
             form.name.data = form.sample.name
+            form.organism.data = form.sample.organism_id
+            form.organism.text = form.sample.organism.name
             form.status.data = form.sample.status.id if form.sample.status is not None else None
             form.status_comment.hidden = bool(form.status.read_only)
             return form.make_response()
@@ -86,8 +91,13 @@ class SampleForm(HTMXForm):
                     form.name.errors.append("Project already has a sample with this name.")
                     raise exc.FormValidationException(form)
 
+            if (organism := session.first(Q.organism.select(id=form.organism.data))) is None:
+                form.organism.errors.append("Invalid organism selected.")
+                raise exc.FormValidationException(form)
+
             with run_operation(session, manual_ops.EDIT_SAMPLE, subject=form.sample, comment=form.status_comment.data):
                 form.sample.name = form.name.data
+                form.sample.organism = organism
                 form.sample.status = C.SampleStatus.get(form.status.data) if form.status.data is not None else None
                 session.save(form.sample)
 

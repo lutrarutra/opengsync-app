@@ -125,10 +125,9 @@ def test_review_shows_pi_contact_and_library_organisms(client: TestClient, sessi
     pi = create_contact(session)
     pi.email = "pi@example.org"
     seq_request.pi_contact_id = pi.id
-    sample = create_sample(session, user, create_project(session, user))
+    sample = create_sample(session, user, create_project(session, user), organism_name="Human")
     for _ in range(2):
         library = create_library(session, user, seq_request)
-        library.genome_ref = C.GenomeRef.HUMAN
         actions.link_sample_library(session, sample.id, library.id)
     session.commit()
     flush_redis(client)
@@ -137,8 +136,10 @@ def test_review_shows_pi_contact_and_library_organisms(client: TestClient, sessi
 
     assert "<h4>PI Contact</h4>" in html
     assert pi.name in html and "pi@example.org" in html
-    assert "Organism (Reference)" in html
-    assert html.count('<span class="badge">Human (Homo sapiens)</span>') == 1
+    assert ">Organism</th>" in html
+    assert "Human" in html
+    # One row per sample, however many libraries it has; insiders get a link to the organism
+    assert html.count('title="Homo sapiens">Human</a>') == 1
 
 
 def test_review_shows_empty_pi_contact_when_missing(client: TestClient, session: SyncSession, user, insider_token: str):

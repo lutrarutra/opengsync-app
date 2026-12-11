@@ -2,7 +2,7 @@
 
 from opengsync_db import SyncSession, queries as Q, categories as C
 
-from ....db.create_units import create_seq_request
+from ....db.create_units import create_seq_request, organism
 from ._workflow import AnnotationWorkflow, HUMAN, libraries_by_name, spreadsheet, spreadsheet_rows
 
 L = C.LibraryType
@@ -12,7 +12,7 @@ def test_raw_existing_project_samples_annotation(
     client, session: SyncSession, user, user_token,
 ):
     project = session.save(Q.project.create(title="Existing Immune Project", description="existing", owner_id=user.id), flush=True)
-    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
+    existing = session.save(Q.sample.create(name="Existing_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
     existing.set_attribute(key="sex", value="female", type=C.AttributeType.SEX)
     existing.set_attribute(key="batch", value="B1", type=C.AttributeType.CUSTOM)
     session.save(existing)
@@ -84,7 +84,7 @@ def test_rejected_project_sample_cannot_be_reused(
 ):
     """A sample that failed in the lab (REJECTED) can't be sequenced again under the same name."""
     project = session.save(Q.project.create(title="Rejected Sample Project", description="existing", owner_id=user.id), flush=True)
-    session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED), flush=True)
+    session.save(Q.sample.create(name="Failed_1", project_id=project.id, owner_id=user.id, status=C.SampleStatus.REJECTED, organism_id=organism(session).id), flush=True)
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
     session.commit()
 

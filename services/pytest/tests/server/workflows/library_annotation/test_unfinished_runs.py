@@ -14,7 +14,7 @@ import time
 
 from redis import Redis
 
-from opengsync_db import SyncSession, models, categories as C
+from opengsync_db import SyncSession, models, queries as Q, categories as C
 
 from ....db.create_units import create_seq_request, create_group
 from ..._http import get, delete, post_form
@@ -191,7 +191,8 @@ def test_run_left_after_back_resumes_prefilled(client, session: SyncSession, use
     response = get(client, f"{wf.prefix}/sample-annotation", user_token, params=wf.params)
 
     assert wf.rendered_step(response) == "sample-annotation"
-    assert ["Prefilled_Sample", HUMAN] in [row[:2] for row in spreadsheet_rows(response)]
+    human_id = session.get_one(Q.organism.select(name=HUMAN)).id  # the organism column holds ids
+    assert ["Prefilled_Sample", human_id] in [row[:2] for row in spreadsheet_rows(response)]
 
 
 def test_resume_of_unknown_run_is_rejected(client, session: SyncSession, user, user_token):

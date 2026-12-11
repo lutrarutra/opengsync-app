@@ -28,7 +28,6 @@ class LibraryEditTableForm(RelibWorkflowStep):
                 validation_fnc=lambda x: parsing.check_string(x, allowed_special_characters=["_", "."]),
             ),
             CategoricalDropDown("library_type_id", "Library Type", 300, categories=dict(C.LibraryType.as_selectable()), required=True),
-            CategoricalDropDown("genome_id", "Genome", 300, categories=dict(C.GenomeRef.as_selectable()), required=True),
             CategoricalDropDown("service_type_id", "Assay/Service Type", 300, categories=dict(C.ServiceType.library_selectable()), required=True),
             DropdownColumn("nuclei_isolation", "Nuclei", 100, choices=["Yes", "No"], required=True),
             protocol_columns.protocol_column("protocol_id", "Protocol", 300),
@@ -64,7 +63,6 @@ class LibraryEditTableForm(RelibWorkflowStep):
                 sample_name: str
                 library_name: str
                 library_type_id: int
-                genome_id: int
                 service_type_id: int
                 nuclei_isolation: str
                 protocol_id: int | None = None
@@ -84,7 +82,6 @@ class LibraryEditTableForm(RelibWorkflowStep):
                 library.name = row.library_name.removesuffix(f"_{library.type.identifier}") + f"_{new_library_type.identifier}"
                 library.sample_name = row.sample_name
                 library.type = new_library_type
-                library.genome_ref = C.GenomeRef.get(row.genome_id)
                 library.nuclei_isolation = row.nuclei_isolation == "Yes"
                 library.service_type = C.ServiceType.get(row.service_type_id)
                 if update_protocol:

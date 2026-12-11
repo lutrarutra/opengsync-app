@@ -13,8 +13,9 @@ from opengsync_db import SyncSession, models, queries as Q, categories as C
 
 from ..._http import get, post_form, spreadsheet_payload, OpenGSyncTestClient
 
-HUMAN = C.GenomeRef.HUMAN.display_name
-MOUSE = C.GenomeRef.MOUSE.display_name
+# Organism names as customers type them; they resolve to the seeded organisms (tests/conftest.py)
+HUMAN = "Human"
+MOUSE = "Mouse"
 
 
 class AnnotationWorkflow:
@@ -92,7 +93,7 @@ class AnnotationWorkflow:
         }, next_step=next_step)
 
     def samples(self, rows: list[list[str]], next_step: str = "sample-attribute-annotation"):
-        """``rows`` are ``[sample_name, genome]`` pairs."""
+        """``rows`` are ``[sample_name, organism]`` pairs."""
         return self.post("sample-annotation", spreadsheet_payload(["Sample Name", "Organism"], rows), next_step=next_step)
 
     def attributes(self, sample_names: list[str], next_step: str = "select-service"):
@@ -136,6 +137,11 @@ def libraries_by_name(session: SyncSession, seq_request_id: int) -> dict[str, mo
         library.name: library
         for library in session.get_all(Q.library.select(seq_request_id=seq_request_id), limit=None)
     }
+
+
+def library_organisms(library: models.Library) -> set[str]:
+    """Names of the organisms of the samples linked to ``library`` (the organism lives on the sample)."""
+    return {link.sample.organism.name for link in library.sample_links}
 
 
 def linked_samples(library: models.Library) -> dict[str, dict | None]:

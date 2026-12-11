@@ -11,9 +11,8 @@
             {{ form.library_type.render("col-6") }}
         </div>
         <div class="row">
-            {{ form.genome.render("col-4") }}
-            {{ form.mux_type.render("col-4") }}
-            {{ status_change(form.status, form.status_comment, form.library.status.id if form.library else none, "col-4") }}
+            {{ form.mux_type.render("col-6") }}
+            {{ status_change(form.status, form.status_comment, form.library.status.id if form.library else none, "col-6") }}
         </div>
         <div class="row">
             {{ form.protocol.render("col-8") }}

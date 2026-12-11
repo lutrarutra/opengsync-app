@@ -3,9 +3,14 @@ import sqlalchemy as sa
 from ..models import (
     Experiment, Project, Sample, Library, LibraryIndex, Pool, Lane, User,
     SeqRequest, Contact, IndexKit, Barcode, Feature, FeatureKit,
-    Protocol, Kit, Plate, SeqQuality, PoolDilution, links,
+    Protocol, Kit, Plate, SeqQuality, PoolDilution, Organism, links,
 )
 from ..categories import BarcodeType, IndexType, LibraryType, SampleStatus
+
+
+def _sample_organism() -> sa.ScalarSelect[str]:
+    """Name of the sample's organism, for queries with one row per sample."""
+    return sa.select(Organism.name).where(Organism.id == Sample.organism_id).correlate(Sample).scalar_subquery()
 
 
 # ---------------------------------------------------------------------------
@@ -23,7 +28,7 @@ def experiment_libraries(
         Experiment.id.label("experiment_id"), Experiment.name.label("experiment_name"),
         Lane.number.label("lane"), Pool.id.label("pool_id"), Pool.name.label("pool_name"),
         Library.id.label("library_id"), Library.name.label("library_name"), Library.type.label("library_type"),
-        Library.genome_ref.label("reference"), Library.sample_name.label("sample_name"),
+        Library.sample_name.label("sample_name"),
         Library.mux_type.label("mux_type"),
     ]
 
@@ -46,7 +51,7 @@ def experiment_libraries(
 
     if include_sample:
         columns.extend([
-            Sample.id.label("sample_id"), Sample.name.label("sample_name"),
+            Sample.id.label("sample_id"), Sample.name.label("sample_name"), _sample_organism().label("organism"),
         ])
 
     query = sa.select(*columns).where(
@@ -101,7 +106,6 @@ def flowcell(experiment_id: int | str) -> sa.Select:
         Library.sample_name.label("sample_name"),
         Library.id.label("library_id"), Library.name.label("library_name"),
         Library.type.label("library_type"),
-        Library.genome_ref.label("reference"),
         Library.seq_request_id.label("seq_request_id"),
         LibraryIndex.sequence_i7.label("sequence_i7"), LibraryIndex.sequence_i5.label("sequence_i5"),
         LibraryIndex.name_i7.label("name_i7"), LibraryIndex.name_i5.label("name_i5"),
@@ -322,7 +326,7 @@ def project_samples(project_id: int, with_libraries: bool = False) -> sa.Select:
             Library.name.label("library_name"),
             Library.sample_name.label("sample_pool"),
             Library.type.label("library_type"),
-            Library.genome_ref.label("genome_ref"),
+            _sample_organism().label("organism"),
             Library.seq_request_id.label("seq_request_id"),
         ])
 
@@ -375,7 +379,7 @@ def project_data(project_id: int) -> sa.Select:
         Library.name.label("library_name"),
         Library.sample_name.label("sample_pool"),
         Library.type.label("library_type"),
-        Library.genome_ref.label("genome_ref"),
+        _sample_organism().label("organism"),
         Library.seq_request_id.label("seq_request_id"),
         Library.properties.label("properties"),
 
@@ -612,7 +616,6 @@ def seq_request_libraries(
     columns = [
         SeqRequest.id.label("seq_request_id"),
         Library.id.label("library_id"), Library.name.label("library_name"), Library.type.label("library_type"),
-        Library.genome_ref.label("genome_ref"),
         Pool.id.label("pool_id"), Pool.name.label("pool_name"),
     ]
 
@@ -650,7 +653,7 @@ def seq_request_samples(seq_request_id: int) -> sa.Select:
         links.SampleLibraryLink.mux.label("mux"),
         Library.id.label("library_id"), Library.name.label("library_name"), Library.type.label("library_type"),
         Library.mux_type.label("mux_type"),
-        Library.genome_ref.label("genome_ref"),
+        _sample_organism().label("organism"),
         Pool.id.label("pool_id"), Pool.name.label("pool_name"),
     ).where(
         SeqRequest.id == seq_request_id
@@ -895,7 +898,6 @@ def lab_prep_libraries(lab_prep_id: int) -> sa.Select:
         Library.status.label("status"),
         Library.type.label("library_type"),
         Library.seq_request_id.label("seq_request_id"),
-        Library.genome_ref.label("genome_ref"),
         Pool.id.label("pool_id"), Pool.name.label("pool"),
         Pool.num_m_reads_requested.label("num_m_reads_requested"),
         Library.index_type.label("index_type"),
@@ -914,7 +916,6 @@ def lab_prep_barcodes(lab_prep_id: int) -> sa.Select:
         Library.sample_name.label("sample_name"),
         Library.id.label("library_id"), Library.name.label("library_name"),
         Library.type.label("library_type"),
-        Library.genome_ref.label("reference"),
         Library.seq_request_id.label("seq_request_id"),
         Library.index_type.label("index_type"),
         LibraryIndex.name_i7.label("name_i7"), LibraryIndex.name_i5.label("name_i5"),

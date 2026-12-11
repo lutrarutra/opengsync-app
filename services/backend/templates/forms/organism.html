@@ -1,0 +1,33 @@
+<div class="modal-content" id="organism-form-container">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">{% if form.form_type == "create" %}Create{% else %}Edit{% endif %} Organism</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    </div>
+
+    <div class="modal-body" id="organism-form">
+        {{ form.csrf_token.render() }}
+        <div class="row">
+            {{ form.name.render("col-4") }}
+            {{ form.scientific_name.render("col-4") }}
+            {{ form.tax_id.render("col-2") }}
+            {{ form.verified.render("col-2") }}
+        </div>
+        <p class="desc mt-2">
+            The name and scientific name are always aliases of the organism. Renaming keeps the old name as an alias.
+        </p>
+    </div>
+
+    <div class="modal-footer">
+        <div class="footer-id"></div>
+        <div class="footer-info"></div>
+        <div class="footer-controls">
+            {% if form.form_type == "edit" %}
+            <button class="btn btn-success" hx-include="#organism-form" hx-target="#organism-form-container" hx-swap="outerHTML"
+                hx-post="{{ url_for('OrganismForm.Edit', organism_id=form.organism.id) }}">Submit</button>
+            {% else %}
+            <button class="btn btn-success" hx-include="#organism-form" hx-target="#organism-form-container" hx-swap="outerHTML"
+                hx-post="{{ url_for('OrganismForm.Create') }}">Create</button>
+            {% endif %}
+        </div>
+    </div>
+</div>

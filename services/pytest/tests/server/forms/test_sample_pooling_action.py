@@ -95,7 +95,6 @@ class Prep:
         library.mux_type = mux_type
         library.lab_prep_id = self.lab_prep.id
         library.status = C.LibraryStatus.ACCEPTED
-        library.genome_ref = C.GenomeRef.HUMAN
         self.session.save(library, flush=True)
         for sample in samples:
             actions.link_sample_library(self.session, sample.id, library.id, mux={"barcode": f"BC_{sample.name}"})
@@ -305,7 +304,6 @@ def test_new_libraries_copy_the_old_library(
         assert library.type == GEX
         assert library.mux_type == C.MUXType.TENX_FLEX_PROBE
         assert library.status == C.LibraryStatus.ACCEPTED
-        assert library.genome_ref == C.GenomeRef.HUMAN
         assert library.owner_id == prep.user.id
         assert library.seq_request_id == prep.seq_request.id
         assert library.lab_prep_id == prep.lab_prep.id

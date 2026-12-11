@@ -26,7 +26,6 @@ class LibraryForm(HTMXForm):
 
     name = inputs.string.StringInputField("Name", max_length=models.Library.sample_name.type.length, min_length=3)
     library_type = inputs.selectable.SelectableInputField("Library Type", options=C.LibraryType.as_selectable())
-    genome = inputs.selectable.SelectableInputField("Reference Genome", options=C.GenomeRef.as_selectable())
     status = inputs.selectable.SelectableInputField("Status", options=C.LibraryStatus.as_selectable())
     mux_type = inputs.selectable.SelectableInputField(
         "Multiplexing Type", required=False, options=[(-1, "None")] + C.MUXType.as_selectable(),
@@ -69,7 +68,6 @@ class LibraryForm(HTMXForm):
 
             form.name.data = form.library.sample_name
             form.library_type.data = form.library.type.id
-            form.genome.data = form.library.genome_ref.id
             form.status.data = form.library.status.id
             form.status_comment.hidden = bool(form.status.read_only)
             form.mux_type.data = form.library.mux_type.id if form.library.mux_type is not None else -1
@@ -110,7 +108,6 @@ class LibraryForm(HTMXForm):
                 form.library.sample_name = form.name.data
                 form.library.type = C.LibraryType.get(form.library_type.data)
                 form.library.name = f"{form.library.sample_name}_{form.library.type.identifier}"
-                form.library.genome_ref = C.GenomeRef.get(form.genome.data)
                 form.library.status = C.LibraryStatus.get(form.status.data)
                 form.library.mux_type = (
                     C.MUXType.get(form.mux_type.data)

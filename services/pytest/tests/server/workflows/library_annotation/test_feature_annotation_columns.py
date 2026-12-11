@@ -4,7 +4,7 @@ import uuid
 
 from opengsync_db import SyncSession, queries as Q, categories as C
 
-from ....db.create_units import create_seq_request
+from ....db.create_units import create_seq_request, organism
 from ._workflow import AnnotationWorkflow, HUMAN, libraries_by_name, spreadsheet, spreadsheet_rows
 
 L = C.LibraryType
@@ -25,7 +25,7 @@ def _kit(session: SyncSession, type: C.FeatureType):
 
 def test_feature_annotation_sample_and_kit_columns(client, session: SyncSession, user, user_token):
     project = session.save(Q.project.create(title="Feature Columns Project", description="existing", owner_id=user.id), flush=True)
-    existing = session.save(Q.sample.create(name="Feat_Existing", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
+    existing = session.save(Q.sample.create(name="Feat_Existing", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
     kit = _kit(session, C.FeatureType.ANTIBODY)
     cmo_kit = _kit(session, C.FeatureType.CMO)
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)

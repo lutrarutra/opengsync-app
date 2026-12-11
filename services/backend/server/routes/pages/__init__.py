@@ -17,6 +17,7 @@ from . import (
     pools,
     projects,
     protocols,
+    organisms,
     samples,
     seq_requests,
     seq_runs,
@@ -49,6 +50,7 @@ router.include_router(design.router, dependencies=[Depends(dependencies.require_
 router.include_router(experiments.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(lab_preps.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(protocols.router, dependencies=[Depends(dependencies.require_insider)])
+router.include_router(organisms.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(seq_runs.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(share_tokens.router, dependencies=[Depends(dependencies.require_insider)])
 router.include_router(timeline.router, dependencies=[Depends(dependencies.require_insider)])

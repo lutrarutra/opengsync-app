@@ -41,6 +41,7 @@
                 {% if current_user and current_user.is_insider %}
                 <a class="nav-menu-link {{ 'active' if active_page == 'kits-page' else '' }}" href="{{ url_for('kits_page') }}"><i class="bi bi-box-seam"></i>Kits</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'protocols-page' else '' }}" href="{{ url_for('protocols_page') }}"><i class="bi bi-journal-text"></i>Protocols</a>
+                <a class="nav-menu-link {{ 'active' if active_page == 'organisms-page' else '' }}" href="{{ url_for('organisms_page') }}"><i class="bi bi-bug"></i>Organisms</a>
                 {% endif %}
                 <a class="nav-menu-link {{ 'active' if active_page == 'barcodes-page' else '' }}" href="{{ url_for('index_kits_page') }}"><i class="bi bi-upc"></i>Barcodes</a>
                 <a class="nav-menu-link {{ 'active' if active_page == 'feature_kits-page' else '' }}" href="{{ url_for('feature_kits_page') }}"><i class="bi bi-tags"></i>Features</a>

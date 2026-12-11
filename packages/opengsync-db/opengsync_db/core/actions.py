@@ -1,6 +1,6 @@
 import string
 from dataclasses import dataclass
-from typing import Optional, Literal, Sequence
+from typing import Optional, Literal, Sequence, cast
 import sqlalchemy as sa
 import sqlalchemy.orm
 from sqlalchemy.orm import Session
@@ -166,7 +166,6 @@ def clone_library(
         library_type=library.type,
         seq_request_id=seq_request_id,
         owner_id=library.owner_id,
-        genome_ref=library.genome_ref,
         service_type=library.service_type,
         mux_type=library.mux_type,
         properties=library.properties,
@@ -665,6 +664,16 @@ def merge_pools(session: Session, merged_pool: models.Pool, pools: Sequence[mode
         session.flush()
     return merged_pool
 
+def _merged_sample_organism(dst_sample: models.Sample, src_sample: models.Sample) -> models.Organism:
+    """The organism of a sample that two same-named samples are folded into: they must have the same one."""
+    if dst_sample.organism_id == src_sample.organism_id:
+        return dst_sample.organism
+    raise ValueError(
+        f"Sample organism conflict for sample '{dst_sample.name}': "
+        f"'{dst_sample.organism.name}' and '{src_sample.organism.name}'."
+    )
+
+
 def merge_projects(session: Session, project_dst: models.Project, project_src: models.Project) -> models.Project:
     with run_operation(session, release_ops.MERGE, subject=project_dst):
         return _merge_projects(session, project_dst, project_src)
@@ -697,6 +706,7 @@ def _merge_projects(session: Session, project_dst: models.Project, project_src: 
                     dst_library_ids.add(link.library_id)
                     session.add(link)
 
+            dst_sample.organism = _merged_sample_organism(dst_sample, sample)
             dst_sample.qubit_concentration = dst_sample.qubit_concentration or sample.qubit_concentration
             dst_sample.avg_fragment_size = dst_sample.avg_fragment_size or sample.avg_fragment_size
             dst_sample.timestamp_stored_utc = dst_sample.timestamp_stored_utc or sample.timestamp_stored_utc
@@ -945,6 +955,8 @@ def split_project(
         if destination_sample is None:
             continue
 
+        _merged_sample_organism(destination_sample, source_sample)
+
         destination_attributes = {attribute.name: attribute for attribute in destination_sample.attributes}
         for attribute in source_sample.attributes:
             destination_attribute = destination_attributes.get(attribute.name)
@@ -993,6 +1005,7 @@ def split_project(
             if destination_sample.get_attribute(attribute.name) is None:
                 destination_sample.set_attribute(attribute.name, attribute.value, type=attribute.type)
 
+        destination_sample.organism = _merged_sample_organism(destination_sample, source_sample)
         destination_sample.qubit_concentration = destination_sample.qubit_concentration or source_sample.qubit_concentration
         destination_sample.avg_fragment_size = destination_sample.avg_fragment_size or source_sample.avg_fragment_size
         destination_sample.timestamp_stored_utc = destination_sample.timestamp_stored_utc or source_sample.timestamp_stored_utc
@@ -1129,3 +1142,102 @@ def release_project_data(
             library.status = C.LibraryStatus.SHARED
             session.add(library)
     return project
+
+
+def resolve_organisms(session: Session, texts: Sequence[str]) -> dict[str, int]:
+    """The organism ids of the texts that name an organism: a number is a tax id, anything else is looked up by
+    its normalized alias. Texts that resolve to nothing are left out."""
+    keys = {text: Q.organism.normalize(text) for text in texts if isinstance(text, str)}
+    resolved: dict[str, int] = {}
+
+    tax_ids = {text: int(text.strip()) for text in keys if text.strip().isdigit()}
+    if tax_ids:
+        by_tax_id = dict(session.execute(
+            sa.select(models.Organism.tax_id, models.Organism.id).where(models.Organism.tax_id.in_(set(tax_ids.values())))
+        ).all())
+        resolved.update({text: by_tax_id[tax_id] for text, tax_id in tax_ids.items() if tax_id in by_tax_id})
+
+    if (alias_keys := {key for text, key in keys.items() if key and text not in resolved}):
+        by_key = dict(session.execute(
+            sa.select(models.OrganismAlias.key, models.OrganismAlias.organism_id).where(models.OrganismAlias.key.in_(alias_keys))
+        ).all())
+        resolved.update({text: by_key[key] for text, key in keys.items() if text not in resolved and key in by_key})
+
+    return resolved
+
+
+def get_or_create_organism(session: Session, text: str) -> models.Organism:
+    """The organism the text names, or a new unverified organism named by it (staff verify or merge it later)."""
+    if not (name := text.strip()) or (key := Q.organism.normalize(name)) == "" or key in models.Organism.NOT_AN_ORGANISM:
+        raise exceptions.InvalidValue(f"'{text}' is not an organism name.")
+    if (organism_id := resolve_organisms(session, [name]).get(name)) is not None:
+        return cast(models.Organism, session.get(models.Organism, organism_id))
+    if len(name) > models.Organism.MAX_NAME_LENGTH:
+        raise exceptions.InvalidValue(f"Organism name '{name}' is longer than {models.Organism.MAX_NAME_LENGTH} characters.")
+    organism = Q.organism.create(name=name, verified=False)
+    session.add(organism)
+    session.flush()
+    return organism
+
+
+def add_organism_alias(session: Session, organism: models.Organism, text: str, flush: bool = True) -> models.OrganismAlias | None:
+    """Adds an alias to the organism. Returns None if the organism already has it, raises if another organism does."""
+    if not (key := Q.organism.normalize(text)):
+        raise exceptions.InvalidValue(f"'{text}' is not a valid alias.")
+    if (existing := session.get(models.OrganismAlias, key)) is not None:
+        if existing.organism_id == organism.id:
+            return None
+        raise exceptions.NotUniqueValue(f"'{text}' is already an alias of '{existing.organism.name}'.")
+    alias = models.OrganismAlias(key=key, alias=text.strip())
+    organism.aliases.append(alias)
+    if flush:
+        session.flush()
+    return alias
+
+
+def remove_organism_alias(session: Session, organism: models.Organism, key: str, flush: bool = True) -> None:
+    """Removes an alias. The organism's own name and scientific name stay aliases, so they cannot be removed."""
+    if key in {Q.organism.normalize(organism.name), Q.organism.normalize(organism.scientific_name or "")}:
+        raise exceptions.InvalidOperation("The name and scientific name of an organism are always aliases.")
+    if (alias := session.get(models.OrganismAlias, key)) is None or alias.organism_id != organism.id:
+        raise exceptions.NotFoundException(f"'{key}' is not an alias of '{organism.name}'.")
+    organism.aliases.remove(alias)
+    if flush:
+        session.flush()
+
+
+def sync_organism_name_aliases(session: Session, organism: models.Organism, flush: bool = True) -> None:
+    """Makes sure the organism's name and scientific name are its aliases (after editing them)."""
+    for text in (organism.name, organism.scientific_name):
+        if text:
+            add_organism_alias(session, organism, text, flush=False)
+    if flush:
+        session.flush()
+
+
+def merge_organisms(session: Session, organism_dst: models.Organism, organism_src: models.Organism) -> models.Organism:
+    """Folds an organism into another: its samples and aliases (its name included) move to the destination,
+    then it is deleted. The destination keeps its own names and tax id and takes the source's tax id if it has none."""
+    if organism_dst.id == organism_src.id:
+        raise exceptions.InvalidOperation("An organism cannot be merged into itself.")
+
+    session.execute(
+        sa.update(models.Sample).where(models.Sample.organism_id == organism_src.id).values(organism_id=organism_dst.id)
+    )
+    session.execute(
+        sa.update(models.OrganismAlias).where(models.OrganismAlias.organism_id == organism_src.id).values(organism_id=organism_dst.id)
+    )
+    tax_id, scientific_name = organism_src.tax_id, organism_src.scientific_name
+    # Reload the collections, or the delete cascade would remove aliases that were loaded before they moved
+    session.expire(organism_src, ["aliases", "samples"])
+    session.delete(organism_src)
+    session.flush()
+
+    if organism_dst.tax_id is None and tax_id is not None:
+        organism_dst.tax_id = tax_id
+    if organism_dst.scientific_name is None and scientific_name is not None:
+        organism_dst.scientific_name = scientific_name
+    session.add(organism_dst)
+    session.flush()
+    session.expire(organism_dst, ["aliases", "samples"])
+    return organism_dst

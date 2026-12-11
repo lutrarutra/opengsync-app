@@ -3,7 +3,7 @@
 from opengsync_db import SyncSession, queries as Q, categories as C
 
 from ....db.create_units import create_seq_request
-from ._workflow import AnnotationWorkflow, HUMAN, BARCODE_COLUMNS, libraries_by_name, spreadsheet
+from ._workflow import AnnotationWorkflow, HUMAN, BARCODE_COLUMNS, libraries_by_name, spreadsheet, library_organisms
 
 
 def test_input_whitespace(
@@ -49,7 +49,7 @@ def test_input_whitespace(
     assert {a.name: a.value for a in samples[0].attributes} == {"condition": "treated"}
 
     lib = libraries_by_name(session, seq_request.id)[library]
-    assert lib.genome_ref == C.GenomeRef.HUMAN
+    assert library_organisms(lib) == {"Human"}
     assert lib.pool is not None
     assert lib.pool.name == "Pad_Pool"
     assert lib.pool.num_m_reads_requested == 50

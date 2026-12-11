@@ -105,7 +105,7 @@ def experiment_libraries(
 ) -> pd.DataFrame:
 
     order = [
-        "lane", "library_id", "sample_name", "library_name", "library_type", "reference", "pool_name",
+        "lane", "library_id", "sample_name", "library_name", "library_type", "pool_name",
         "pool_id",
     ]
     order += [c for c in df.columns if c not in order]
@@ -126,7 +126,7 @@ def experiment_libraries(
 
 
 def flowcell(df: pd.DataFrame) -> pd.DataFrame:
-    df = df[["lane", "sample_name", "library_name", "library_type", "reference", "seq_request_id", "sequence_i7", "sequence_i5", "orientation", "read_structure", "protocol_name", "pool_name", "library_id"]]
+    df = df[["lane", "sample_name", "library_name", "library_type", "seq_request_id", "sequence_i7", "sequence_i5", "orientation", "read_structure", "protocol_name", "pool_name", "library_id"]]
     return df
 
 
@@ -187,7 +187,7 @@ def project_libraries(libraries: pd.DataFrame, lanes: pd.DataFrame, collapse_lan
     if collapse_lanes_:
         order = [
             "sample_name", "library_name", "sample_pool",
-            "library_type", "genome_ref", "experiment_name", "lanes",
+            "library_type", "organism", "experiment_name", "lanes",
             "pool_id", "pool_name",
             "mux", "mux_type", "properties", "library_id", "sample_id", "seq_request_id",
         ]
@@ -197,7 +197,7 @@ def project_libraries(libraries: pd.DataFrame, lanes: pd.DataFrame, collapse_lan
     else:
         order = [
             "sample_name", "library_name", "sample_pool",
-            "library_type", "genome_ref", "experiment_name", "lane",
+            "library_type", "organism", "experiment_name", "lane",
             "pool_id", "pool_name",
             "mux", "mux_type", "properties", "library_id", "sample_id", "seq_request_id",
         ]

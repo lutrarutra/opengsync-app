@@ -183,7 +183,6 @@ class SamplePoolingAction(HTMXForm):
                             owner_id=old_library.owner_id,
                             seq_request_id=old_library.seq_request_id,
                             lab_prep_id=form.lab_prep_id,
-                            genome_ref=old_library.genome_ref,
                             service_type=old_library.service_type,
                             mux_type=old_library.mux_type,
                             nuclei_isolation=old_library.nuclei_isolation,

@@ -48,7 +48,7 @@ def test_simple_pooled_bulk_rna_seq_annotation(
         "project_description": "test project for pooled library submission, simple",
     })
 
-    human = C.GenomeRef.HUMAN.display_name
+    human = "Human"
     post("sample-annotation", spreadsheet_payload(["Sample Name", "Organism"], [
         ["Sample_A", human],
         ["Sample_B", human],

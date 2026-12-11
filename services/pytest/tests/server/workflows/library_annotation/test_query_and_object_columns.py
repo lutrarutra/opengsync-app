@@ -10,7 +10,7 @@ from typing import Any
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from ....db.create_units import create_seq_request
+from ....db.create_units import create_seq_request, organism
 from .._spreadsheet import query_labels
 from ._workflow import (
     AnnotationWorkflow, HUMAN, BARCODE_COLUMNS, ATAC_BARCODE_COLUMNS,
@@ -66,7 +66,7 @@ def _cmo_kit(session: SyncSession) -> models.FeatureKit:
 
 def test_define_multiplexed_samples_and_oligo_mux_columns(client, session: SyncSession, user, user_token):
     project = session.save(Q.project.create(title="Mux Columns Project", description="existing", owner_id=user.id), flush=True)
-    existing = session.save(Q.sample.create(name="Mux_Existing", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT), flush=True)
+    existing = session.save(Q.sample.create(name="Mux_Existing", project_id=project.id, owner_id=user.id, status=C.SampleStatus.DRAFT, organism_id=organism(session).id), flush=True)
     kit = _cmo_kit(session)
     label = f"[{kit.identifier}] {kit.name}"
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)

@@ -24,6 +24,7 @@ from . import (
     plan_board,
     dilutions,
     protocols,
+    organisms,
     kits,
     lanes,
     seq_runs,
@@ -64,6 +65,7 @@ router.include_router(comments.router, dependencies=[Depends(auth.dependencies.r
 router.include_router(plan_board.router, dependencies=[Depends(auth.dependencies.require_insider)])
 router.include_router(dilutions.router, dependencies=[Depends(auth.dependencies.require_user_id)])
 router.include_router(protocols.router, dependencies=[Depends(auth.dependencies.require_user_id)])
+router.include_router(organisms.router, dependencies=[Depends(auth.dependencies.require_user_id)])
 router.include_router(kits.router, dependencies=[Depends(auth.dependencies.require_user_id)])
 router.include_router(lanes.router, dependencies=[Depends(auth.dependencies.require_user_id)])
 router.include_router(seq_runs.router, dependencies=[Depends(auth.dependencies.require_user_id)])

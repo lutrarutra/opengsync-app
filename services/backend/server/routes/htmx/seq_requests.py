@@ -516,6 +516,7 @@ def get_seq_request_review_checklist(
             orm.selectinload(models.SeqRequest.bioinformatician_contact),
             orm.selectinload(models.SeqRequest.billing_contact),
             orm.selectinload(models.SeqRequest.samples).selectinload(models.Sample.project),
+            orm.selectinload(models.SeqRequest.samples).selectinload(models.Sample.organism),
             orm.selectinload(models.SeqRequest.samples).selectinload(models.Sample.library_links).selectinload(models.links.SampleLibraryLink.library),
             orm.selectinload(models.SeqRequest.libraries).selectinload(models.Library.pool),
             orm.selectinload(models.SeqRequest.libraries).selectinload(models.Library.indices),

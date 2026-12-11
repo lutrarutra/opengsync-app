@@ -16,7 +16,6 @@ class LibraryTableRow(BaseModel):
     sample_name: str
     library_name: str
     library_type_id: int
-    genome_id: int
     _raw_: dict[str, object]
     pool: str | None = None
     mux_type_id: int | None = None
@@ -65,20 +64,15 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
         self.mux_type = C.MUXType.get(self.workflow.metadata["mux_type_id"]) if self.workflow.metadata["mux_type_id"] is not None else None
         self.submission_type = C.SubmissionType.get(self.workflow.header["submission_type_id"])
 
-        self.library_table["genome_id"] = C.GenomeRef.CUSTOM.id
-        for idx, row in parsing.safe_iter(self.library_table, LibraryTableRow):
-            sample_names = self.sample_pooling_table[self.sample_pooling_table["library_name"] == row.library_name]["sample_name"].unique()
-            sample_genome_ids = self.sample_table[self.sample_table["sample_name"].isin(sample_names)]["genome_id"].unique()
-            if len(sample_genome_ids) > 1:
-                logger.warning(f"{self.workflow.uuid}: Multiple genome references found for library {row.library_name}: {sample_genome_ids}. Setting to CUSTOM.")
-                continue
-            elif len(sample_genome_ids) == 1:
-                self.library_table.at[idx, "genome_id"] = sample_genome_ids[0]
-            else:
-                logger.error(f"{self.workflow.uuid}: No genome reference found for library {row.library_name}.")
-                raise exc.OpeNGSyncServerException(f"No genome reference found for library {row.library_name}.")
-            
-        self.library_table["genome"] = self.library_table["genome_id"].apply(lambda gid: C.GenomeRef.get(gid).display_name if pd.notna(gid) else None)
+        # The organism lives on the sample; the overview shows the organisms of each library's samples
+        sample_organisms = self._sample_organism_names()
+        self.library_table["organism"] = [
+            ", ".join(sorted({
+                sample_organisms.get(sample_name, "")
+                for sample_name in self.sample_pooling_table[self.sample_pooling_table["library_name"] == library_name]["sample_name"]
+            }))
+            for library_name in self.library_table["library_name"]
+        ]
 
         self.abc_libraries = self.library_table[
             self.library_table["library_type_id"].isin([C.LibraryType.TENX_ANTIBODY_CAPTURE.id, C.LibraryType.TENX_SC_ABC_FLEX.id])
@@ -238,6 +232,21 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
         self._context["nodes"] = nodes
         self._context["links"] = links
     
+    def _sample_organism_names(self) -> dict[str, str]:
+        """Organism shown for each sample name: the known organism, or the typed name of a new one."""
+        ids = []
+        if "organism_id" in self.sample_table.columns:
+            ids = [int(organism_id) for organism_id in self.sample_table["organism_id"].dropna().unique()]
+        names = {organism.id: organism.name for organism in ctx.session.get_all(Q.organism.select(id_in=ids), limit=None)} if ids else {}
+        result: dict[str, str] = {}
+        for _, row in self.sample_table.iterrows():
+            organism_id = row.get("organism_id")
+            if pd.notna(organism_id):
+                result[row["sample_name"]] = names.get(int(organism_id), "")
+            elif isinstance(organism_name := row.get("organism_name"), str) and organism_name.strip():
+                result[row["sample_name"]] = f"{organism_name.strip()} (new)"
+        return result
+
     @htmx_route("POST")
     def Submit(cls) -> RouteFunc:
         def route(
@@ -272,9 +281,20 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                 class SampleTableRow(BaseModel):
                     sample_id: int | None
                     sample_name: str
+                    organism_id: int | None = None
+                    organism_name: str | None = None
                     _raw_: dict[str, object]
 
                 for idx, row in parsing.safe_iter(form.sample_table, SampleTableRow):
+                    # A known organism, or a new one created unverified (only now, so abandoned submissions leave none)
+                    if row.organism_id is not None:
+                        organism = session.get_one(Q.organism.select(id=row.organism_id))
+                    elif row.organism_name:
+                        organism = actions.get_or_create_organism(session, row.organism_name)
+                    else:
+                        logger.error(f"{form.workflow.uuid}: No organism for sample {row.sample_name}.")
+                        raise exc.BadRequestException(msf_helpers.EXPIRED)
+
                     if row.sample_id is not None:
                         sample = session.get_one(Q.sample.select(id=row.sample_id))
                         if sample.status == C.SampleStatus.REJECTED:
@@ -284,7 +304,8 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                             name=row.sample_name,
                             project_id=project.id,
                             owner_id=current_user.id,
-                            status=None if form.submission_type == C.SubmissionType.POOLED_LIBRARIES else C.SampleStatus.DRAFT
+                            status=None if form.submission_type == C.SubmissionType.POOLED_LIBRARIES else C.SampleStatus.DRAFT,
+                            organism_id=organism.id,
                         ), flush=True)
                         form.sample_table.at[idx, "sample_id"] = sample.id
 
@@ -373,7 +394,6 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                         seq_request_id=seq_request.id,
                         library_type=library_type,
                         owner_id=current_user.id,
-                        genome_ref=C.GenomeRef.get(row.genome_id),
                         pool_id=pool_id,
                         service_type=service_type,
                         properties=properties,

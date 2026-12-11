@@ -205,7 +205,6 @@ def _add_library(g: Graph, library: models.Library, read_count: int | None, grou
         facts=[
             ("Type", library.type.label),
             ("Multiplexing", mux.label if mux is not None else None),
-            ("Genome", library.genome_ref.label),
             ("Request", library.seq_request.identifier),
             ("Lab prep", library.lab_prep.identifier if library.lab_prep is not None and g.insider else None),
             ("Pool", library.pool.name if library.pool is not None else None),
@@ -283,6 +282,7 @@ def _add_sample(g: Graph, sample: models.Sample, group: tuple[str, str], shown: 
         "sample", sample.id, sample.name, status=sample.status, group=group, sub=sub,
         facts=[
             ("Project", sample.project.identifier_display),
+            ("Organism", sample.organism.name),
             ("Libraries", libraries),
             ("Qubit", _num(sample.qubit_concentration, "ng/µl", 2)),
             ("Fragment size", _num(sample.avg_fragment_size, "bp", 0)),

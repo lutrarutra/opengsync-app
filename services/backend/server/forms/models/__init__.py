@@ -8,6 +8,7 @@ from .MediaFileForm import MediaFileForm
 from .PlanCardLinkForm import PlanCardLinkForm
 from .CommentForm import CommentForm
 from .ProtocolForm import ProtocolForm
+from .OrganismForm import OrganismForm
 from .GroupForm import GroupForm
 from .SampleForm import SampleForm
 from .LibraryForm import LibraryForm
@@ -30,6 +31,7 @@ __all__ = [
     "PlanCardLinkForm",
     "CommentForm",
     "ProtocolForm",
+    "OrganismForm",
     "SampleForm",
     "LibraryForm",
     "FeatureKitForm",

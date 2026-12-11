@@ -3,7 +3,7 @@ from sqlalchemy import sql
 
 from ..models import Library, Sample, links, Pool, User, SeqRequest, LibraryIndex
 from ..categories import (
-    LibraryType, LibraryStatus, GenomeRef, ServiceType, IndexType, MUXType,
+    LibraryType, LibraryStatus, ServiceType, IndexType, MUXType,
     AccessLevel, SeqRequestStatus, BarcodeOrientation, SubmissionType
 )
 from ..core import utils
@@ -14,7 +14,6 @@ def create(
     library_type: LibraryType,
     owner_id: int,
     seq_request_id: int,
-    genome_ref: GenomeRef,
     service_type: ServiceType,
     clone_number: int,
     status: LibraryStatus,
@@ -32,7 +31,6 @@ def create(
         name=name.strip(),
         sample_name=sample_name,
         seq_request_id=seq_request_id,
-        genome_ref=genome_ref,
         type=library_type,
         service_type=service_type,
         owner_id=owner_id,

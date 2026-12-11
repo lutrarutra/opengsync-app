@@ -3,7 +3,7 @@
 from opengsync_db import SyncSession, categories as C
 
 from ....db.create_units import create_seq_request
-from ._workflow import AnnotationWorkflow, MOUSE, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows
+from ._workflow import AnnotationWorkflow, MOUSE, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows, library_organisms
 
 L = C.LibraryType
 
@@ -47,7 +47,7 @@ def test_raw_openst_annotation(
     for i in (1, 2):
         library = libraries[f"Brain_Section_{i}_{L.OPENST.identifier}"]
         assert library.type == L.OPENST
-        assert library.genome_ref == C.GenomeRef.MOUSE
+        assert library_organisms(library) == {"Mouse"}
         assert library.properties == {"image": f"b{i}.tif"}
         assert linked_samples(library) == {f"Brain_Section_{i}": None}
 
