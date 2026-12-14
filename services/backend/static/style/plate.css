@@ -103,6 +103,40 @@
             text-overflow: ellipsis;
             word-wrap: break-word;
             text-align: center;
+            /* The well is the size reference (cqi/cqb) of its .plate-cell-text */
+            container-type: size;
+            padding: 2px;
+        }
+
+        /*
+         * Well name (well_label filter): --wk / --bk = characters per line it needs on k lines, keeping the parts
+         * between underscores whole / breaking them anywhere. k lines of n monospace characters (~0.62em wide,
+         * 1.2em high) fit at min(100cqi / (0.62 * n), 100cqb / (1.2 * k)).
+         * --whole / --broken: the largest such font over k. Parts are broken only if that allows a 1.5x larger font
+         * (e.g. long names without underscores): the min(..., max(0px, gain) * 1e6) is --broken then and 0 otherwise.
+         * Clamped to 0.55rem..1rem; too long even at 0.55rem: cut, the link title has the full name.
+         */
+        .plate-cell-text {
+            --whole: max(
+                min(100cqi / (0.62 * var(--w1)), 100cqb / 1.2),
+                min(100cqi / (0.62 * var(--w2)), 100cqb / 2.4),
+                min(100cqi / (0.62 * var(--w3)), 100cqb / 3.6),
+                min(100cqi / (0.62 * var(--w4)), 100cqb / 4.8)
+            );
+            --broken: max(
+                min(100cqi / (0.62 * var(--b2)), 100cqb / 2.4),
+                min(100cqi / (0.62 * var(--b3)), 100cqb / 3.6),
+                min(100cqi / (0.62 * var(--b4)), 100cqb / 4.8)
+            );
+            font-size: clamp(0.55rem, max(
+                var(--whole),
+                min(var(--broken), max(0px, var(--broken) / 1.5 - var(--whole)) * 1e6)
+            ), 1rem);
+            line-height: 1.15;
+            max-width: 100%;
+            max-height: 100%;
+            overflow: hidden;
+            overflow-wrap: anywhere;
         }
 
         .plate-cell.filled {

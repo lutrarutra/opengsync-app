@@ -115,6 +115,42 @@ def m_reads(value: float | int | None) -> str:
     text = f"{value:,.1f}" if value % 1 else f"{int(value):,}"
     return text.replace(",", "\u202f")
 
+def _wrap_width(tokens: list[str], max_lines: int, break_tokens: bool) -> int:
+    """The fewest characters per line at which the browser's greedy wrapping fits ``tokens`` (breakable after each)
+    in ``max_lines`` lines. With ``break_tokens`` a token may also break anywhere (``overflow-wrap: anywhere``)."""
+    width = max(1, -(-sum(len(t) for t in tokens) // max_lines))
+    if not break_tokens:
+        width = max(width, *(len(t) for t in tokens))
+    while True:
+        lines, used = 1, 0
+        for token in tokens:
+            if used + len(token) <= width:
+                used += len(token)
+                continue
+            if used:
+                lines, used = lines + 1, 0
+            full_lines = (len(token) - 1) // width
+            lines, used = lines + full_lines, len(token) - full_lines * width
+        if lines <= max_lines:
+            return width
+        width += 1
+
+
+def well_label(name: str | None) -> Markup:
+    """A name in a plate well (static/style/plate.css): it breaks after underscores (<wbr>). --w1..--w4 give the
+    characters per line it needs on 1..4 lines keeping the parts whole, --b2..--b4 breaking them anywhere; the CSS
+    picks the largest font that fits."""
+    tokens = [part + "_" for part in (name or "").split("_")]
+    tokens[-1] = tokens[-1][:-1]
+    tokens = [t for t in tokens if t] or [""]
+    widths = [f"--w{k}: {_wrap_width(tokens, k, False)}" for k in range(1, 5)]
+    widths += [f"--b{k}: {_wrap_width(tokens, k, True)}" for k in range(2, 5)]
+    return Markup('<span class="plate-cell-text" style="{}">{}</span>').format(
+        "; ".join(widths), Markup("<wbr>").join(escape(t) for t in tokens)
+    )
+
+
+j2.env.filters["well_label"] = well_label
 j2.env.filters["format_timestamp"] = format_timestamp
 j2.env.filters["format_datetime"] = format_datetime
 j2.env.filters["format_short_date"] = format_short_date

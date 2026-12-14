@@ -20,7 +20,7 @@
     {% if well_sample.__tablename__ == "sample" %}
     <a href="{{ url_for('sample_page', sample_id=well_sample.id) }}"
         class="plate-cell {% if well_sample %}filled{% else %}empty{% endif %} {% if well_sample == sample %}selected{% endif %}" id="plate-cell-{{row}}-{{col}}" col="{{col}}" row="{{row}}">
-        {{ well_sample.name }}
+        {{ well_sample.name | well_label }}
     </a>
     {% elif well_sample.__tablename__ == "library" %}
     <a href="{{ url_for('library_page', library_id=well_sample.id) }}"

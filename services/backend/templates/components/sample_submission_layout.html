@@ -39,7 +39,7 @@
         {% call(row, col) plate_grid(8, 12) %}
         {% set well = "ABCDEFGH"[row] ~ (col + 1) %}
         {% if well in wells %}
-        {% call item_link(wells[well], "plate-cell filled") %}{{ wells[well].item_name }}{% endcall %}
+        {% call item_link(wells[well], "plate-cell filled") %}{{ wells[well].item_name | well_label }}{% endcall %}
         {% else %}
         <div class="plate-cell empty">&nbsp;</div>
         {% endif %}
