@@ -10,8 +10,10 @@ def create(
     title: str, timestamp_utc: datetime, type: EventType,
     user_id: int, note: str | None = None
 ) -> Event:
+    # titles embed user-chosen names (e.g. a 128-char seq request name): clip to the column instead of failing the insert
+    max_length = Event.__table__.c.title.type.length
     event = Event(
-        title=title.strip(),
+        title=title.strip()[:max_length].rstrip(),
         timestamp_utc=timestamp_utc,
         type=type,
         note=note,

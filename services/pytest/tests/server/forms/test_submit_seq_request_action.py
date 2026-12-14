@@ -508,6 +508,23 @@ def test_submission_time_in_window_creates_event(client: TestClient, session: Sy
     assert event.timestamp_utc == moment.replace(tzinfo=config.settings.TIMEZONE).astimezone(dt.timezone.utc)
 
 
+def test_submission_time_with_long_request_name(client: TestClient, session: SyncSession, user, user_token: str, windows):
+    # The event title embeds the request name (up to 128 chars) but the column holds 64: this
+    # used to fail the insert and surface as a bare "Validation Error" toast.
+    seq_request = _submittable(session, user)
+    seq_request.name = "x" * 128
+    session.commit()
+
+    assert_htmx_redirect(_submit_at(client, user_token, seq_request, _next(2, 16)))
+
+    session.expire_all()
+    stored = session.get_one(Q.seq_request.select(id=seq_request.id))
+    assert stored.status == C.SeqRequestStatus.SUBMITTED
+    event = stored.sample_submission_event
+    assert event is not None
+    assert event.title.startswith("Sample Submission: x") and len(event.title) == 64
+
+
 def test_delivery_by_mail_creates_no_event(client: TestClient, session: SyncSession, user, user_token: str, windows):
     seq_request = _submittable(session, user)
     assert_htmx_redirect(post_form(client, _submit_path(seq_request.id), _payload(), token=user_token))
