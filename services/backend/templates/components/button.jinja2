@@ -1,6 +1,6 @@
 {% from "components/tooltip.jinja2" import tooltip as tooltip_func %}
 
-{% macro confirm_action_button(text, title, url, class="btn", color="primary", container="button", method="hx-get", body="Do you want to proceed?", icon="warning", disabled=false, tooltip=none, disabled_tooltip=none, tooltip_position="top") %}
+{% macro confirm_action_button(text, title, url, class="btn", color="primary", container="button", method="hx-get", body="Do you want to proceed?", icon="warning", disabled=false, tooltip=none, disabled_tooltip=none, tooltip_position="top", include=none) %}
 {% if disabled and disabled_tooltip %}
 <span {{ tooltip_func(disabled_tooltip, tooltip_position, "warning") }}>
 {% endif %}
@@ -8,7 +8,7 @@
 <{{ container }} type="button" class="{{ class }} {% if class == "btn" %}btn-{{ color }}{% endif %}"
     data-action-method="{{ method }}" data-action-url="{{ url }}"
     {% if not disabled %}
-    {{ method }}="{{ url }}"
+    {{ method }}="{{ url }}"{% if include %} hx-include="{{ include }}"{% endif %}
     _='on htmx:confirm(issueRequest)
         halt the event
         call Swal.fire({

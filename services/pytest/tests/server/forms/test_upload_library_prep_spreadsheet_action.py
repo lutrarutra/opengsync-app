@@ -6,6 +6,7 @@ not validated. Each row's library must be part of the prep and its name must mat
 plate wells must be unique per plate. On success the file is stored as the prep's
 ``LIBRARY_PREP_FILE`` (replacing an earlier one), the prep's plates are replaced (one per
 ``plate`` value, ``P-<prep>`` / ``P-<prep>-<plate>``), pool ``x`` marks the library FAILED
+(QC_FAILED in an open QC prep, where a re-upload without the ``x`` sets QC_PENDING again)
 and ``lib_conc_ng_ul`` sets its qubit concentration.
 
 FastAPI also places each library in its plate well (legacy computed the well index but
@@ -367,6 +368,58 @@ def test_pool_x_marks_library_failed(
     session.expire_all()
     assert session.get_one(Q.library.select(id=a.id)).status == C.LibraryStatus.FAILED
     assert session.get_one(Q.library.select(id=b.id)).status == statuses[b.id]
+
+
+def _make_qc(session: SyncSession, prep: Prep, status: C.PrepStatus = C.PrepStatus.PREPARING) -> None:
+    prep.lab_prep.service_type = C.ServiceType.QC
+    prep.lab_prep.status = status
+    for library in prep.libraries:
+        library.status = C.LibraryStatus.QC_PENDING
+    session.commit()
+
+
+def _status(session: SyncSession, library: models.Library) -> C.LibraryStatus:
+    session.expire_all()
+    return session.get_one(Q.library.select(id=library.id)).status
+
+
+def test_pool_x_marks_library_qc_failed_in_qc_prep(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    _make_qc(session, prep)
+    a, b, _ = prep.libraries
+
+    _upload(client, prep.id, _xlsx([_row(a, pool="x", plate_well="A1"), _row(b, plate_well="A2")]), insider_token)
+
+    assert _status(session, a) == C.LibraryStatus.QC_FAILED
+    assert _status(session, b) == C.LibraryStatus.QC_PENDING
+
+
+def test_reupload_without_x_takes_back_qc_failed(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    _make_qc(session, prep)
+    a = prep.libraries[0]
+    _upload(client, prep.id, _xlsx([_row(a, pool="x", plate_well="A1")]), insider_token)
+    assert _status(session, a) == C.LibraryStatus.QC_FAILED
+
+    _upload(client, prep.id, _xlsx([_row(a, plate_well="A1")]), insider_token)
+
+    assert _status(session, a) == C.LibraryStatus.QC_PENDING
+
+
+def test_pool_x_changes_no_status_in_completed_qc_prep(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    _make_qc(session, prep, status=C.PrepStatus.COMPLETED)
+    a, b, _ = prep.libraries
+    a.status, b.status = C.LibraryStatus.QC_COMPLETED, C.LibraryStatus.QC_FAILED
+    session.commit()
+
+    _upload(client, prep.id, _xlsx([_row(a, pool="x", plate_well="A1"), _row(b, plate_well="A2")]), insider_token)
+
+    assert _status(session, a) == C.LibraryStatus.QC_COMPLETED
+    assert _status(session, b) == C.LibraryStatus.QC_FAILED
 
 
 def test_lib_conc_sets_qubit_concentration(

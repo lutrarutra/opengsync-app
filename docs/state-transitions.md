@@ -351,8 +351,9 @@ Table `library`, enum `LibraryStatus`.
 | REJECTED | 11 | Library was not accepted to be sequenced by staff | `request.reject` |
 | ARCHIVED | 12 | Library is sequenced and the data is archived | by hand only (edit form or chosen status) |
 | REMOVED | 13 | Library was removed | by hand only (edit form or chosen status) |
-| QC_PENDING | 14 | Library is awaiting quality control | `prep.add_libraries`, `prep.uncomplete` |
+| QC_PENDING | 14 | Library is awaiting quality control | `prep.add_libraries`, `prep.upload_table`, `prep.uncomplete` |
 | QC_COMPLETED | 15 | Quality control is completed for the library | `prep.complete` |
+| QC_FAILED | 16 | Library did not pass quality control | `prep.upload_table`, `prep.complete` |
 
 ```mermaid
 stateDiagram-v2
@@ -370,8 +371,13 @@ stateDiagram-v2
     PREPARING --> ACCEPTED : prep.remove_library
     PREPARING --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     QC_COMPLETED --> QC_PENDING : prep.uncomplete
+    QC_FAILED --> ACCEPTED : prep.remove_library, prep.delete
+    QC_FAILED --> QC_COMPLETED : prep.complete
+    QC_FAILED --> QC_PENDING : prep.upload_table
+    QC_FAILED --> STORED : prep.remove_library, prep.delete
     QC_PENDING --> ACCEPTED : prep.remove_library, prep.delete
     QC_PENDING --> QC_COMPLETED : prep.complete
+    QC_PENDING --> QC_FAILED : prep.upload_table, prep.complete
     QC_PENDING --> STORED : prep.remove_library, prep.delete
     SEQUENCED --> SHARED : project.share_data, api.release_project, project.mark_shared
     STORED --> QC_PENDING : prep.add_libraries
@@ -546,7 +552,7 @@ stateDiagram-v2
 | `project.create`<br>Create project | Action | Project: new → chosen — chosen status; non-insiders only DRAFT | — | `services/backend/server/forms/models/ProjectForm.py` |
 | `project.share_data`<br>Share project data | Action | Project: < DELIVERED → DELIVERED — 'mark project delivered' is ticked, or all libraries ≥ SEQUENCED<br>Delivery email: any → DISPATCHED <sub>via `libraries.seq_request.delivery_email_links`</sub> — email is a recipient<br>Library: SEQUENCED → SHARED <sub>via `libraries`</sub> | Same statuses as api.release_project (shared function). | `services/backend/server/forms/actions/ShareProjectDataAction.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:release_project_data` |
 | `project.mark_shared`<br>Mark data shared | Action | Project: < DELIVERED → DELIVERED — all libraries ≥ SEQUENCED<br>Delivery email: any → DISPATCHED <sub>via `libraries.seq_request.delivery_email_links`</sub><br>Library: SEQUENCED → SHARED <sub>via `libraries`</sub> | guard: at least one of the libraries of the project is SEQUENCED<br>Records a data release that happened outside the app: same statuses as project.share_data, but no email, no new share link, and every delivery email of the requests counts as dispatched. | `services/backend/server/routes/htmx/projects.py:mark_project_data_shared`<br>`packages/opengsync-db/opengsync_db/core/actions.py:release_project_data` |
-| `project.complete`<br>Complete project | Action | Project: any → DELIVERED | guard: all libraries of the project are SHARED, FAILED, REJECTED, ARCHIVED | `services/backend/server/routes/htmx/projects.py:complete_project` |
+| `project.complete`<br>Complete project | Action | Project: any → DELIVERED | guard: all libraries of the project are SHARED, FAILED, REJECTED, ARCHIVED, QC_COMPLETED, QC_FAILED | `services/backend/server/routes/htmx/projects.py:complete_project` |
 | `project.archive`<br>Archive project | Action | Project: any → ARCHIVED | — | `services/backend/server/routes/htmx/projects.py:archive_project` |
 | `project.unarchive`<br>Unarchive project | Action | Project: ARCHIVED → DRAFT, PROCESSING, DELIVERED — DRAFT without libraries, DELIVERED if all libraries are finished, else PROCESSING | guard: status is ARCHIVED | `services/backend/server/routes/htmx/projects.py:unarchive_project` |
 | `project.split`<br>Split project | Workflow | Project: new, DRAFT, PROCESSING, SEQUENCED, DELIVERED, ARCHIVED → chosen — destination project gets the chosen status<br>Sample: any → chosen <sub>via `samples`</sub> — a duplicate sample takes the further-along status | — | `services/backend/server/forms/workflows/split_project/ConfirmSplitForm.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:split_project` |
@@ -575,13 +581,13 @@ stateDiagram-v2
 | `prep.create`<br>Create lab prep | Action | Lab prep: new → PREPARING | — | `services/backend/server/forms/models/LabPrepForm.py` |
 | `mux.sample_pooling`<br>Sample multiplexing (mux prep) | Workflow | Library: new → chosen <sub>via `libraries`</sub> — new multiplexed libraries copy the status of the library they replace | — | `services/backend/server/forms/actions/SamplePoolingAction.py` |
 | `prep.add_libraries`<br>Add libraries to lab prep | Action | Library: < PREPARING → PREPARING <sub>via `libraries`</sub><br>Library: DRAFT, SUBMITTED, ACCEPTED, STORED → QC_PENDING <sub>via `libraries`</sub> — QC prep; QC-only libraries only | guard: status is PREPARING | `services/backend/server/forms/actions/LibraryPrepAction.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:add_libraries_to_prep` |
-| `prep.remove_library`<br>Remove library from lab prep | Action | Library: PREPARING → ACCEPTED <sub>via `libraries`</sub><br>Library: QC_PENDING → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:remove_library_from_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:remove_library_from_prep` |
-| `prep.delete`<br>Delete lab prep | Action | Library: QC_PENDING → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING<br>⚠️ libraries of other preps keep PREPARING | `services/backend/server/routes/htmx/lab_preps.py:delete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:delete_lab_prep` |
-| `prep.upload_table`<br>Upload library prep table | Action | Library: any → FAILED <sub>via `libraries`</sub> — pool column is 'x' | — | `services/backend/server/forms/actions/UploadLibraryPrepSpreadsheetAction.py` |
+| `prep.remove_library`<br>Remove library from lab prep | Action | Library: PREPARING → ACCEPTED <sub>via `libraries`</sub><br>Library: QC_PENDING, QC_FAILED → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:remove_library_from_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:remove_library_from_prep` |
+| `prep.delete`<br>Delete lab prep | Action | Library: QC_PENDING, QC_FAILED → ACCEPTED, STORED <sub>via `libraries`</sub> — QC prep; STORED if received, else ACCEPTED | guard: status is PREPARING<br>⚠️ libraries of other preps keep PREPARING | `services/backend/server/routes/htmx/lab_preps.py:delete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:delete_lab_prep` |
+| `prep.upload_table`<br>Upload library prep table | Action | Library: any → FAILED <sub>via `libraries`</sub> — pool column is 'x'; not a QC prep<br>Library: QC_PENDING → QC_FAILED <sub>via `libraries`</sub> — QC prep: pool column is 'x'<br>Library: QC_FAILED → QC_PENDING <sub>via `libraries`</sub> — QC prep: pool column is no longer 'x' | — | `services/backend/server/forms/actions/UploadLibraryPrepSpreadsheetAction.py` |
 | `prep.reject_samples`<br>Reject samples | Action | Sample: < REJECTED → REJECTED <sub>via `libraries.sample_links.sample`</sub> — row marked 'x'<br>Sample: REJECTED → STORED <sub>via `libraries.sample_links.sample`</sub> — mark removed | — | `services/backend/server/forms/actions/RejectSamplesAction.py` |
 | `prep.pool_libraries`<br>Pool libraries | Workflow | Pool: new → DRAFT <sub>via `pools`</sub> — new pool name; open pools are kept by name (emptied ones deleted), locked pools (loaded on a flow cell or sequenced) are left alone<br>Library: any → FAILED <sub>via `libraries`</sub> — pool is 'x'<br>Library: POOLED → PREPARING <sub>via `libraries`</sub> — pool is 'skip'<br>Library: any → POOLED <sub>via `libraries`</sub><br>Request: ACCEPTED → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED | guard: status is PREPARING | `services/backend/server/forms/workflows/library_pooling/CompleteLibraryPoolingForm.py` |
-| `prep.complete`<br>Complete lab prep | Action | Pool: < STORED → STORED <sub>via `pools`</sub><br>Request: any → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED ⚠️ no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back<br>Library: QC_PENDING → QC_COMPLETED <sub>via `libraries`</sub> — QC prep<br>Request: any → FINISHED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request whose libraries are all QC_COMPLETED, FAILED, REJECTED, ARCHIVED or REMOVED<br>Lab prep: any → COMPLETED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:complete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:complete_qc_prep` |
-| `prep.uncomplete`<br>Reopen lab prep | Action | Lab prep: any → PREPARING<br>Library: QC_COMPLETED → QC_PENDING <sub>via `libraries`</sub> — QC prep<br>Request: FINISHED → ACCEPTED, SAMPLES_RECEIVED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request; SAMPLES_RECEIVED if all libraries were received | guard: status is COMPLETED | `services/backend/server/routes/htmx/lab_preps.py:uncomplete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:uncomplete_qc_prep` |
+| `prep.complete`<br>Complete lab prep | Action | Pool: < STORED → STORED <sub>via `pools`</sub><br>Request: any → PREPARED <sub>via `libraries.seq_request`</sub> — all libraries of the request ≥ POOLED ⚠️ no status check: can move DATA_PROCESSING, FINISHED or ARCHIVED requests back<br>Library: QC_PENDING, QC_FAILED → QC_COMPLETED <sub>via `libraries`</sub> — QC prep: passed<br>Library: QC_PENDING → QC_FAILED <sub>via `libraries`</sub> — QC prep: marked failed<br>Request: any → FINISHED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request whose libraries are all QC_COMPLETED, QC_FAILED, FAILED, REJECTED, ARCHIVED or REMOVED<br>Lab prep: any → COMPLETED | guard: status is PREPARING | `services/backend/server/routes/htmx/lab_preps.py:complete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:complete_qc_prep` |
+| `prep.uncomplete`<br>Reopen lab prep | Action | Lab prep: any → PREPARING<br>Library: QC_COMPLETED → QC_PENDING <sub>via `libraries`</sub> — QC prep; QC_FAILED libraries stay failed<br>Request: FINISHED → ACCEPTED, SAMPLES_RECEIVED <sub>via `libraries.seq_request`</sub> — QC prep: QC-only request; SAMPLES_RECEIVED if all libraries were received | guard: status is COMPLETED | `services/backend/server/routes/htmx/lab_preps.py:uncomplete_lab_prep`<br>`packages/opengsync-db/opengsync_db/core/actions.py:uncomplete_qc_prep` |
 
 ### Libraries
 
@@ -710,14 +716,14 @@ Applies when: submission type is UNPOOLED_LIBRARIES.
 
 Applies when: submission type is QC_ONLY.
 
-Libraries are QC'd in QC lab preps (service QC): adding them sets QC_PENDING, completing the prep sets QC_COMPLETED and finishes the request once no library needs QC any more.
+Libraries are QC'd in QC lab preps (service QC): adding them sets QC_PENDING, completing the prep sets QC_COMPLETED or QC_FAILED per library (Pass/Fail on completion, prefilled by 'x' in the prep table) and finishes the request once no library needs QC any more.
 
 | # | Step | Done when | Ways |
 |---|---|---|---|
 | 1 | Submit | status is SUBMITTED, ACCEPTED, SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `request.submit` |
 | 2 | Review | status is ACCEPTED, SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `request.accept`, `request.return`, `request.reject` |
 | 3 | Receive libraries | status is SAMPLES_RECEIVED, PREPARED, DATA_PROCESSING, FINISHED, ARCHIVED | `receipt.store_samples` |
-| 4 | Library QC | all libraries of the request are FAILED, REJECTED, ARCHIVED, REMOVED, QC_COMPLETED or status is FINISHED, ARCHIVED | `prep.add_libraries`, `prep.complete` |
+| 4 | Library QC | all libraries of the request are FAILED, REJECTED, ARCHIVED, REMOVED, QC_COMPLETED, QC_FAILED or status is FINISHED, ARCHIVED | `prep.add_libraries`, `prep.complete` |
 | 5 | Finished | status is FINISHED, ARCHIVED | `prep.complete` |
 
 ### Re-sequencing (`reseq`)

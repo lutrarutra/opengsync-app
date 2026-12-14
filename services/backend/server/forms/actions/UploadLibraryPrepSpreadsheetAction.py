@@ -225,10 +225,19 @@ class UploadLibraryPrepSpreadsheetAction(HTMXForm):
 
                         library = session.get_one(Q.library.select(id=int(library_id)))
 
-                        # Mark as failed if pool == "x"
+                        # Mark as failed if pool == "x"; in an open QC prep it marks the library QC-failed
+                        # (prefilling Fail on completion), and re-uploading without the 'x' takes the mark back
                         pool_val = row.get("pool")
                         pool_val = str(pool_val).strip().lower() if pd.notna(pool_val) else ""
-                        if pool_val == "x":
+                        if form.lab_prep.is_qc:
+                            if form.lab_prep.status == C.PrepStatus.PREPARING:
+                                if pool_val == "x" and library.status == C.LibraryStatus.QC_PENDING:
+                                    library.status = C.LibraryStatus.QC_FAILED
+                                    session.save(library)
+                                elif pool_val != "x" and library.status == C.LibraryStatus.QC_FAILED:
+                                    library.status = C.LibraryStatus.QC_PENDING
+                                    session.save(library)
+                        elif pool_val == "x":
                             library.status = C.LibraryStatus.FAILED
                             session.save(library)
 

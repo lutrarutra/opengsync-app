@@ -1,10 +1,12 @@
 """QC lab preps (service QC): naming, adding/removing libraries, completion and request finishing.
 
 A QC prep takes only libraries of QC-only requests. Adding them sets QC_PENDING, completing the prep sets
-QC_COMPLETED, and a QC-only request becomes FINISHED once none of its libraries needs QC any more.
+QC_COMPLETED or QC_FAILED (the libraries ticked as failed), and a QC-only request becomes FINISHED once none
+of its libraries needs QC any more.
 """
 
 import json
+import re
 
 import sqlalchemy as sa
 
@@ -231,6 +233,17 @@ def test_remove_library_from_qc_prep_reverts_to_stored_or_accepted(client: TestC
     assert (_reload(session, not_received).lab_prep_id, _reload(session, not_received).status) == (None, C.LibraryStatus.ACCEPTED)
 
 
+def test_remove_qc_failed_library_from_qc_prep_reverts_to_stored(client: TestClient, session: SyncSession, user, insider_token: str):
+    prep = _prep(session, user)
+    library = _library(session, user, _qc_request(session, user))
+    _in_prep(session, prep, library, status=C.LibraryStatus.QC_FAILED)  # marked 'x' in the prep table
+
+    response = delete(client, f"/htmx/lab_preps/{prep.id}/remove-library?library_id={library.id}", insider_token, htmx=True)
+
+    assert response.status_code in (200, 204), response.text
+    assert (_reload(session, library).lab_prep_id, _reload(session, library).status) == (None, C.LibraryStatus.STORED)
+
+
 def test_delete_qc_prep_reverts_its_libraries(client: TestClient, session: SyncSession, user, insider_token: str):
     prep = _prep(session, user)
     library = _library(session, user, _qc_request(session, user))
@@ -277,11 +290,31 @@ def test_qc_prep_page_and_checklist_render(client: TestClient, session: SyncSess
         assert hidden not in checklist.text
 
 
+def test_qc_checklist_ticks_libraries_marked_failed(client: TestClient, session: SyncSession, user, insider_token: str):
+    prep = _prep(session, user)
+    seq_request = _qc_request(session, user)
+    pending, failed = _library(session, user, seq_request), _library(session, user, seq_request)
+    _in_prep(session, prep, pending)
+    _in_prep(session, prep, failed, status=C.LibraryStatus.QC_FAILED)
+    _upload_prep_file(session, prep, user)
+
+    checklist = get(client, f"/htmx/lab_preps/{prep.id}/checklist", insider_token, htmx=True)
+
+    assert checklist.status_code == 200, checklist.text
+    assert 'hx-include="#qc-results"' in checklist.text
+    boxes = {
+        int(library_id): "checked" in tag
+        for tag, library_id in re.findall(r'(<input[^>]*name="qc_failed_(\d+)"[^>]*>)', checklist.text)
+    }
+    assert boxes == {pending.id: False, failed.id: True}
+
+
 # ── Completing ──────────────────────────────────────────────────────────────
 
 
-def _complete(client: TestClient, prep: models.LabPrep, token: str):
-    return post_form(client, f"/htmx/lab_preps/{prep.id}/complete", {}, token=token, htmx=True)
+def _complete(client: TestClient, prep: models.LabPrep, token: str, failed: tuple[models.Library, ...] = ()):
+    data = {f"qc_failed_{library.id}": "1" for library in failed}
+    return post_form(client, f"/htmx/lab_preps/{prep.id}/complete", data, token=token, htmx=True)
 
 
 def test_completing_qc_prep_requires_prep_table(client: TestClient, session: SyncSession, user, insider_token: str):
@@ -299,20 +332,50 @@ def test_completing_qc_prep_completes_libraries_and_finishes_request(client: Tes
     seq_request = _qc_request(session, user)
     pending = _library(session, user, seq_request)
     failed = _library(session, user, seq_request)
-    _in_prep(session, prep, pending)
-    _in_prep(session, prep, failed, status=C.LibraryStatus.FAILED)  # marked 'x' in the prep table
+    dropped = _library(session, user, seq_request)
+    _in_prep(session, prep, pending, failed)
+    _in_prep(session, prep, dropped, status=C.LibraryStatus.FAILED)  # failed before QC_FAILED existed
     _upload_prep_file(session, prep, user)
 
-    response = _complete(client, prep, insider_token)
+    response = _complete(client, prep, insider_token, failed=(failed,))
 
     assert_htmx_redirect(response, f"/lab_preps/{prep.id}")
-    assert_flash(response, "QC prep completed!", category="success")
+    assert_flash(response, "QC prep completed! 1 library(ies) failed QC.", category="success")
     assert _reload(session, prep).status == C.PrepStatus.COMPLETED
     assert _reload(session, pending).status == C.LibraryStatus.QC_COMPLETED
-    assert _reload(session, failed).status == C.LibraryStatus.FAILED
+    assert _reload(session, failed).status == C.LibraryStatus.QC_FAILED
+    assert _reload(session, dropped).status == C.LibraryStatus.FAILED
     seq_request = _reload(session, seq_request)
     assert seq_request.status == C.SeqRequestStatus.FINISHED
     assert seq_request.timestamp_finished_utc is not None
+
+
+def test_completion_form_decides_libraries_marked_in_prep_table(client: TestClient, session: SyncSession, user, insider_token: str):
+    """The ticked ids are the whole result: an 'x' from the prep table that was unticked passes."""
+    prep = _prep(session, user)
+    seq_request = _qc_request(session, user)
+    kept, unticked = _library(session, user, seq_request), _library(session, user, seq_request)
+    _in_prep(session, prep, kept, unticked, status=C.LibraryStatus.QC_FAILED)
+    _upload_prep_file(session, prep, user)
+
+    assert_htmx_redirect(_complete(client, prep, insider_token, failed=(kept,)), f"/lab_preps/{prep.id}")
+
+    assert _reload(session, kept).status == C.LibraryStatus.QC_FAILED
+    assert _reload(session, unticked).status == C.LibraryStatus.QC_COMPLETED
+
+
+def test_only_libraries_awaiting_qc_in_the_prep_can_fail(client: TestClient, session: SyncSession, user, insider_token: str):
+    prep = _prep(session, user)
+    seq_request = _qc_request(session, user)
+    here, outside = _library(session, user, seq_request), _library(session, user, seq_request)
+    _in_prep(session, prep, here)
+    _upload_prep_file(session, prep, user)
+
+    assert _complete(client, prep, insider_token, failed=(outside,)).status_code == 400
+
+    assert _reload(session, prep).status == C.PrepStatus.PREPARING
+    assert _reload(session, here).status == C.LibraryStatus.QC_PENDING
+    assert _reload(session, outside).status == C.LibraryStatus.STORED
 
 
 def test_request_with_libraries_still_pending_is_not_finished(client: TestClient, session: SyncSession, user, insider_token: str):
@@ -359,3 +422,19 @@ def test_uncompleting_qc_prep_reopens_libraries_and_request(client: TestClient, 
     seq_request = _reload(session, seq_request)
     assert seq_request.status == C.SeqRequestStatus.SAMPLES_RECEIVED
     assert seq_request.timestamp_finished_utc is None
+
+
+def test_uncompleting_qc_prep_keeps_qc_failed(client: TestClient, session: SyncSession, user, insider_token: str, admin_token: str):
+    prep = _prep(session, user)
+    seq_request = _qc_request(session, user)
+    passed, failed = _library(session, user, seq_request), _library(session, user, seq_request)
+    _in_prep(session, prep, passed, failed)
+    _upload_prep_file(session, prep, user)
+    assert_htmx_redirect(_complete(client, prep, insider_token, failed=(failed,)), f"/lab_preps/{prep.id}")
+
+    response = post_form(client, f"/htmx/lab_preps/{prep.id}/uncomplete", {}, token=admin_token, htmx=True)
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.id}")
+    assert _reload(session, passed).status == C.LibraryStatus.QC_PENDING
+    assert _reload(session, failed).status == C.LibraryStatus.QC_FAILED
+    assert _reload(session, seq_request).status == C.SeqRequestStatus.SAMPLES_RECEIVED

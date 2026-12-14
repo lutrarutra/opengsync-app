@@ -112,7 +112,7 @@ def _request_details(session: Any, cards: list[Card]) -> None:
         sa.select(
             L.seq_request_id, sa.func.count(),
             sa.func.count().filter(L.status.in_(_SEQUENCED)),
-            sa.func.count().filter(L.status == LibraryStatus.FAILED),
+            sa.func.count().filter(L.status.in_([LibraryStatus.FAILED, LibraryStatus.QC_FAILED])),
         )
         .where(L.seq_request_id.in_(ids)).group_by(L.seq_request_id)
     )

@@ -148,6 +148,7 @@ def render_lab_prep_checklist(
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.sample_links),
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.indices),
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.protocol),
+            orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.seq_request),
         )
     )
     checklist = lab_prep.get_checklist()
@@ -375,13 +376,18 @@ def download_lab_prep_spreadsheet_template(
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
+QC_FAILED_FIELD = "qc_failed_"
+"""Prefix of the completion form's checkbox per library of a QC prep (`qc_failed_<library id>`)."""
+
+
 @router.post("/{lab_prep_id}/complete")
 def complete_lab_prep(
     lab_prep_id: int,
     request: Request,
     session: SyncSession = Depends(dependencies.db_session),
 ):
-    """Mark a lab prep as completed."""
+    """Mark a lab prep as completed. For a QC prep, each ticked `qc_failed_<library id>` field of the
+    completion form marks a library that failed QC; the other libraries awaiting QC pass."""
     lab_prep = session.get_one(
         Q.lab_prep.select(id=lab_prep_id),
         options=[
@@ -397,8 +403,19 @@ def complete_lab_prep(
             raise exc.BadRequestException("Lab prep is already completed.")
         if not lab_prep.libraries or lab_prep.prep_file is None:
             raise exc.BadRequestException("Add libraries and submit the prep table before completing the QC prep.")
-        finished = actions.complete_qc_prep(session, lab_prep=lab_prep)
+        # One field per library: the form middleware keeps a single value per field name
+        form_data = getattr(request.state, "form_data", None) or {}
+        try:
+            failed_library_ids = {int(key.removeprefix(QC_FAILED_FIELD)) for key in form_data if key.startswith(QC_FAILED_FIELD)}
+        except ValueError:
+            raise exc.BadRequestException("Invalid library id.")
+        awaiting_qc = {library.id for library in lab_prep.libraries if library.status in C.LibraryStatus.qc_in_prep()}
+        if not failed_library_ids <= awaiting_qc:
+            raise exc.BadRequestException("Only libraries awaiting QC in this prep can be marked failed.")
+        finished = actions.complete_qc_prep(session, lab_prep=lab_prep, failed_library_ids=failed_library_ids)
         message = "QC prep completed!"
+        if failed_library_ids:
+            message += f" {len(failed_library_ids)} library(ies) failed QC."
         if finished:
             message += f" Finished request(s): {', '.join(seq_request.name for seq_request in finished)}."
         return responses.htmx_response(

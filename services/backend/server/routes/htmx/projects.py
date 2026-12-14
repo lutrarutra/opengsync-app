@@ -271,16 +271,11 @@ def complete_project(
     project = session.get_one(Q.project.select(id=project_id))
 
     for library in project.libraries:
-        if library.status not in {
-            C.LibraryStatus.SHARED,
-            C.LibraryStatus.FAILED,
-            C.LibraryStatus.REJECTED,
-            C.LibraryStatus.ARCHIVED,
-        }:
+        if library.status not in C.LibraryStatus.finished():
             return responses.htmx_response(
                 redirect=ctx.request.url_for("project_page", project_id=project_id),
                 flash=responses.flash(
-                    f"Cannot complete project {project.title} because some libraries are not shared/failed/rejected/archived.",
+                    f"Cannot complete project {project.title} because some libraries are not shared, QC'd, failed, rejected or archived.",
                     "warning",
                 ),
             )
@@ -359,12 +354,7 @@ def unarchive_project(
             flash=responses.flash(f"Project '{project.title}' is not archived.", "warning"),
         )
 
-    finished_statuses = {
-        C.LibraryStatus.SHARED,
-        C.LibraryStatus.FAILED,
-        C.LibraryStatus.REJECTED,
-        C.LibraryStatus.ARCHIVED,
-    }
+    finished_statuses = C.LibraryStatus.finished()
     with run_operation(session, release_ops.UNARCHIVE, subject=project):
         if not project.libraries:
             project.status = C.ProjectStatus.DRAFT

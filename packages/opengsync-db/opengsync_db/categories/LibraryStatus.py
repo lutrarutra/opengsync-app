@@ -28,11 +28,22 @@ class LibraryStatus(ExtendedEnum):
     REMOVED = LibraryStatusEnum(13, "Removed", "🗑️", "Library was removed")
     QC_PENDING = LibraryStatusEnum(14, "QC Pending", "🧪", "Library is awaiting quality control")
     QC_COMPLETED = LibraryStatusEnum(15, "QC Completed", "✅", "Quality control is completed for the library")
+    QC_FAILED = LibraryStatusEnum(16, "QC Failed", "❌", "Library did not pass quality control")
 
     @classmethod
     def qc_done(cls) -> frozenset["LibraryStatus"]:
-        """Library needs no more QC: QC completed, or dropped (failed, rejected, archived, removed)."""
-        return frozenset([cls.QC_COMPLETED, cls.FAILED, cls.REJECTED, cls.ARCHIVED, cls.REMOVED])
+        """Library needs no more QC: QC completed or failed, or dropped (failed, rejected, archived, removed)."""
+        return frozenset([cls.QC_COMPLETED, cls.QC_FAILED, cls.FAILED, cls.REJECTED, cls.ARCHIVED, cls.REMOVED])
+
+    @classmethod
+    def finished(cls) -> frozenset["LibraryStatus"]:
+        """Library needs no more work, so its project can be completed: shared, QC'd (completed or failed), or dropped."""
+        return frozenset([cls.SHARED, cls.QC_COMPLETED, cls.QC_FAILED, cls.FAILED, cls.REJECTED, cls.ARCHIVED])
+
+    @classmethod
+    def qc_in_prep(cls) -> frozenset["LibraryStatus"]:
+        """Statuses of a library in an open QC prep: awaiting QC, or marked failed (prep-table 'x') until completion."""
+        return frozenset([cls.QC_PENDING, cls.QC_FAILED])
 
     @classmethod
     def qc_prep_addable(cls) -> frozenset["LibraryStatus"]:

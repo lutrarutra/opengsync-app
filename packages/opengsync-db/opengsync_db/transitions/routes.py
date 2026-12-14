@@ -88,7 +88,8 @@ QC_ONLY = Route(
     "qc_only", "QC only", E.SEQ_REQUEST, _type(SubmissionType.QC_ONLY),
     (SUBMIT, REVIEW, STORE_LIBRARIES, QC, QC_FINISH),
     doc="Libraries are QC'd in QC lab preps (service QC): adding them sets QC_PENDING, completing the prep sets "
-        "QC_COMPLETED and finishes the request once no library needs QC any more.",
+        "QC_COMPLETED or QC_FAILED per library (Pass/Fail on completion, prefilled by 'x' in the prep table) and "
+        "finishes the request once no library needs QC any more.",
 )
 RESEQ = Route(
     "reseq", "Re-sequencing", E.SEQ_REQUEST, _IS_RESEQ,

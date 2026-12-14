@@ -49,7 +49,7 @@ _TONES = {
     "SUBMITTED": "waiting", "ACCEPTED": "waiting", "WAITING_DELIVERY": "waiting", "QC_PENDING": "waiting",
     "SEQUENCED": "done", "SHARED": "done", "FINISHED": "done", "DELIVERED": "done", "DEMULTIPLEXED": "done",
     "QC_COMPLETED": "done", "ARCHIVED": "done",
-    "FAILED": "failed", "REJECTED": "failed",
+    "FAILED": "failed", "QC_FAILED": "failed", "REJECTED": "failed",
     "REMOVED": "inactive", "REPOOLED": "inactive", "CANCELED": "inactive", "DEPLETED": "inactive",
 }
 _TONE_OVERRIDES = {("seq_request", "ARCHIVED"): "inactive", ("project", "ARCHIVED"): "inactive"}

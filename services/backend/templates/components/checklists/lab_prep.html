@@ -4,6 +4,7 @@
 {% from "components/library_index_cell.jinja2" import library_index_cell with context %}
 {% from "components/tooltip.jinja2" import tooltip as tooltip_func %}
 {% from "components/read_structure_cell.jinja2" import read_structure_cell %}
+{% from "components/status_badge.jinja2" import status_badge %}
 
 {% set completed_tooltip = "Completed lab preps cannot be edited." %}
 
@@ -504,6 +505,39 @@
             <div class="accordion-body">
                 <b>Steps:</b>
                 <ol>
+                    {% if lab_prep.is_qc %}
+                    {% set qc_in_prep = C.LibraryStatus.qc_in_prep() %}
+                    <li>
+                        Tick the libraries that failed QC (libraries marked <span class="code-highlight">x</span> in the prep-table are ticked already).
+                        <div class="table-container" id="qc-results">
+                            <table class="table">
+                                <thead>
+                                    <th scope="col" class="col-4">Library</th>
+                                    <th scope="col" class="col-3">Request</th>
+                                    <th scope="col" class="col-3">Status</th>
+                                    <th scope="col" class="col-2">Failed QC</th>
+                                </thead>
+                                <tbody>
+                                    {% for library in lab_prep.libraries %}
+                                    <tr>
+                                        <th scope="row"><a href="{{ url_for('library_page', library_id=library.id) }}">{{ library.name }}</a></th>
+                                        <td><a href="{{ url_for('seq_request_page', seq_request_id=library.seq_request_id) }}">{{ library.seq_request.name }}</a></td>
+                                        <td>{{ status_badge(library.status) }}</td>
+                                        <td>
+                                            {% if library.status in qc_in_prep or library.status == C.LibraryStatus.QC_COMPLETED %}
+                                            <input class="form-check-input" type="checkbox" name="qc_failed_{{ library.id }}" value="1"
+                                                aria-label="{{ library.name }} failed QC"
+                                                {% if library.status == C.LibraryStatus.QC_FAILED %}checked{% endif %}
+                                                {% if lab_prep_completed is not false %}disabled{% endif %}>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </li>
+                    {% endif %}
                     <li>
                         {{
                             confirm_action_button(
@@ -514,6 +548,8 @@
                                 color="success",
                                 disabled_tooltip="Lab prep is already completed." if lab_prep_completed else "Lab prep can only be completed once all required steps have been completed.",
                                 method="hx-post",
+                                include="#qc-results" if lab_prep.is_qc else none,
+                                body="Ticked libraries become 'QC Failed', the others 'QC Completed'." if lab_prep.is_qc else "Do you want to proceed?",
                             )
                         }}
                     </li>
@@ -521,7 +557,8 @@
                 <b>Notes:</b>
                 <ul>
                     {% if lab_prep.is_qc %}
-                    <li>Sets the status of the libraries to "QC Completed".</li>
+                    <li>Sets the status of the libraries to "QC Completed", or "QC Failed" if ticked.</li>
+                    <li>Reopening the prep sets "QC Completed" libraries back to "QC Pending"; "QC Failed" libraries stay ticked.</li>
                     <li>Sets the status of the lab prep to "Completed".</li>
                     <li>Sets the status of QC-only requests to "Finished" once all their libraries are QC completed (or failed, rejected, archived or removed).</li>
                     {% else %}
