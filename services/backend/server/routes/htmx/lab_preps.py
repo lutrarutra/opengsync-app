@@ -1,5 +1,6 @@
 import os
 import io
+from copy import copy
 
 import pandas as pd
 from fastapi import APIRouter, Depends, Query, Request
@@ -234,6 +235,34 @@ def render_lab_prep_mux_spreadsheet(
     return responses.htmx_response(content=spreadsheet.render())
 
 
+def _write_submission_layout_sheet(workbook, rows: list[prep_table_utils.SubmissionLayoutRow]) -> None:
+    """Where each library was handed in, one row per prep_table row; rows with a note cannot be pasted as they are."""
+    from openpyxl import styles as openpyxl_styles
+    from openpyxl.utils import get_column_letter
+
+    sheet = workbook.create_sheet(prep_table_utils.SUBMISSION_LAYOUT_SHEET, index=workbook.sheetnames.index("prep_table") + 1)
+    sheet.append(prep_table_utils.SUBMISSION_LAYOUT_COLUMNS)
+    for cell in sheet[1]:
+        cell.font = openpyxl_styles.Font(bold=True)
+
+    attention = openpyxl_styles.PatternFill(start_color="ffe5b4", end_color="ffe5b4", fill_type="solid")
+    for i, row in enumerate(rows, start=2):
+        values = [
+            row.library.id, row.library.name, row.library.seq_request.identifier,
+            row.submitted_as, row.plate, row.plate_well, row.note,
+        ]
+        for col, value in enumerate(values, start=1):
+            set_text(sheet.cell(row=i, column=col), value if value != "" else None)
+        if row.note:
+            for col in range(1, len(values) + 1):
+                sheet.cell(row=i, column=col).fill = attention
+
+    widths = {"library_id": 11, "library_name": 40, "request": 12, "submitted_as": 13, "plate": 30, "plate_well": 12, "note": 70}
+    for col, name in enumerate(prep_table_utils.SUBMISSION_LAYOUT_COLUMNS, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = widths[name]
+    sheet.freeze_panes = "A2"
+
+
 @router.get("/{lab_prep_id}/prep-spreadsheet-template")
 def download_lab_prep_spreadsheet_template(
     lab_prep_id: int,
@@ -253,6 +282,7 @@ def download_lab_prep_spreadsheet_template(
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.sample_links),
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.indices),
             orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.seq_request).selectinload(models.SeqRequest.requestor),
+            orm.selectinload(models.LabPrep.libraries).selectinload(models.Library.seq_request).selectinload(models.SeqRequest.submission_layout),
         )
     )
 
@@ -274,7 +304,22 @@ def download_lab_prep_spreadsheet_template(
 
     prep_table = template["prep_table"]
     column_mapping: dict[str, str] = {}
-    
+
+    # Libraries in the order they were handed in, so the submission_layout sheet's plate/plate_well can be pasted here
+    submission_rows = prep_table_utils.submission_layout_rows(lab_prep.libraries, direction)
+    libraries = [row.library for row in submission_rows]
+
+    # Plates of several requests or plates: a 'plate' column to paste them into. Appended, as inserting a column
+    # would not move the template's formulas.
+    headers = [cell.value for cell in prep_table[1]]
+    if prep_table_utils.num_submission_plates(submission_rows) > 1 and "plate" not in headers:
+        last_header = max(i for i, header in enumerate(headers, start=1) if header)
+        column = last_header + 1
+        # Columns without a header may hold helper values (e.g. WGS_COV): only take an empty one
+        if any(cell.value is not None for cell in next(prep_table.iter_cols(min_col=column, max_col=column))):
+            column = prep_table.max_column + 1
+        prep_table.cell(row=1, column=column, value="plate")._style = copy(prep_table.cell(row=1, column=last_header)._style)
+
     for col_i in range(0, min(prep_table.max_column, 96)):
         col = get_column_letter(col_i + 1)
         column_name = prep_table[f"{col}1"].value
@@ -296,7 +341,7 @@ def download_lab_prep_spreadsheet_template(
             break
         cell.value = models.Plate.well_identifier(row_idx, num_cols=12, num_rows=8, flipped=direction == "columns")
         
-    for i, library in enumerate(lab_prep.libraries):
+    for i, library in enumerate(libraries):
         library_id_cell = prep_table[f"{column_mapping['library_id']}{i + 2}"]
         library_name_cell = prep_table[f"{column_mapping['library_name']}{i + 2}"]
         requestor_cell = prep_table[f"{column_mapping['requestor']}{i + 2}"]
@@ -316,6 +361,8 @@ def download_lab_prep_spreadsheet_template(
             prep_table[f"{column_mapping['index_well']}{i + 2}"].value = None
         sequence_i7_cell.value = library.sequences_i7_str(prep_table_utils.SEPARATOR)
         sequence_i5_cell.value = library.sequences_i5_str(prep_table_utils.SEPARATOR)
+
+    _write_submission_layout_sheet(template, submission_rows)
 
     if "FLEX_table" in template.sheetnames:
         flex_table = template["FLEX_table"]

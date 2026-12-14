@@ -288,6 +288,18 @@ def test_numeric_plate_names_are_integers(
     assert sorted(_plates(session, prep.lab_prep)) == [f"P-{prep.name}-1", f"P-{prep.name}-2"]
 
 
+def test_long_plate_names_are_cut_to_fit(
+    client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
+):
+    """Plates pasted from the submission_layout sheet carry the request and the customer's plate name (up to 64 chars)."""
+    a = prep.libraries[0]
+    plate = "BSR_0123-" + "x" * 64
+    response = _upload(client, prep.id, _xlsx([_row(a, plate=plate, plate_well="A1")]), insider_token)
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.id}")
+    assert _plates(session, prep.lab_prep) == {f"P-{prep.name}-{plate}"[:64]: {0: a.id}}
+
+
 def test_reupload_replaces_plates(
     client: TestClient, session: SyncSession, prep: Prep, insider_token: str,
 ):

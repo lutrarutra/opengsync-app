@@ -209,3 +209,122 @@ def _check_combinations(rows: list[dict[str, str | None]]) -> list[CellError]:
         if not has_i7 and any(row[col] is not None for col in ("kit_i5", "name_i5", "sequence_i5")):
             return [CellError(["kit_i7", "name_i7", "sequence_i7"], "i5 is given without an i7 ('kit_i7' with 'index_well'/'name_i7', or 'sequence_i7').")]
     return []
+
+
+# ``submission_layout`` sheet of the prep template: where each library of the prep was handed in.
+# Its rows are in the order of the ``prep_table`` rows, so its plate and plate_well columns can be pasted there.
+
+SUBMISSION_LAYOUT_SHEET = "submission_layout"
+SUBMISSION_LAYOUT_COLUMNS = ["library_id", "library_name", "request", "submitted_as", "plate", "plate_well", "note"]
+
+
+@dataclass
+class SubmissionLayoutRow:
+    library: models.Library
+    submitted_as: str
+    """'plate', 'tubes', or '' when the library has no position."""
+    plate: str
+    """Plates: the plate name, with the request in front when another request of the prep has a plate of that name
+    (or the request alone for its unnamed default plate). Tubes: the tube set as entered."""
+    plate_well: str
+    """Well(s) or tube label(s) as entered, ';'-separated when the library's samples are in several."""
+    note: str = ""
+    """Why plate/plate_well cannot be pasted into the prep table as they are."""
+
+
+def _natural_key(value: str) -> list:
+    """'2' before '10', as the submission layout lists tubes."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value)]
+
+
+def submission_layout_rows(libraries: list[models.Library], direction: str = "rows") -> list[SubmissionLayoutRow]:
+    """One row per library, in the order the prep table lists them: libraries handed in on plates first (by request,
+    plate, then well across rows or down columns, as ``direction`` fills the template's plate_well), then in tubes
+    (by request, set, label), then libraries without a position (by id).
+
+    A library is placed by its own position (unpooled libraries), else by its samples' positions (rejected samples
+    left out), else by its pool's. Needs each library's ``seq_request.submission_layout`` and samples loaded.
+    """
+    from opengsync_db import categories as C
+
+    def well_key(well: str) -> tuple[int, int]:
+        try:
+            row, col = models.SampleSubmissionLayout.well_to_xy(well)
+        except ValueError:
+            return (99, 99)
+        return (col, row) if direction == "columns" else (row, col)
+
+    def sort_key(entry: models.SampleSubmissionLayout, layout_type) -> tuple:
+        if layout_type == C.SubmissionLayoutType.PLATE:
+            return (0, entry.seq_request_id, _natural_key(entry.set_name), well_key(entry.position))
+        return (1, entry.seq_request_id, _natural_key(entry.set_name), _natural_key(entry.position))
+
+    placements: list[tuple[models.Library, list[models.SampleSubmissionLayout]]] = []
+    for library in libraries:
+        entries = library.seq_request.submission_layout
+        placed = [e for e in entries if e.library_id == library.id]
+        if not placed:
+            sample_ids = {
+                link.sample_id for link in library.sample_links if link.sample.status != C.SampleStatus.REJECTED
+            }
+            placed = [e for e in entries if e.sample_id is not None and e.sample_id in sample_ids]
+        if not placed and library.pool_id is not None:
+            placed = [e for e in entries if e.pool_id == library.pool_id]
+        placements.append((library, placed))
+
+    # A plate keeps its name unless a plate of another request in the prep has the same one
+    requests_by_plate: dict[str, set[int]] = {}
+    for library, placed in placements:
+        if library.seq_request.submission_layout_type == C.SubmissionLayoutType.PLATE:
+            for e in placed:
+                requests_by_plate.setdefault(e.set_name, set()).add(e.seq_request_id)
+
+    def plate_name(entry: models.SampleSubmissionLayout, identifier: str) -> str:
+        if not entry.set_name:
+            return identifier  # the request's unnamed default plate
+        if len(requests_by_plate[entry.set_name]) > 1:
+            return f"{identifier}-{entry.set_name}"
+        return entry.set_name
+
+    keyed: list[tuple[tuple, SubmissionLayoutRow]] = []
+    for library, placed in placements:
+        seq_request = library.seq_request
+        layout_type = seq_request.submission_layout_type
+        if not placed or layout_type is None:
+            keyed.append(((2, library.id), SubmissionLayoutRow(library, "", "", "")))
+            continue
+
+        placed.sort(key=lambda e: sort_key(e, layout_type))
+        if layout_type == C.SubmissionLayoutType.PLATE:
+            submitted_as = "plate"
+            set_names = [plate_name(e, seq_request.identifier) for e in placed]
+        else:
+            submitted_as = "tubes"
+            set_names = [e.set_name for e in placed]
+        row = SubmissionLayoutRow(
+            library, submitted_as,
+            plate=SEPARATOR.join(dict.fromkeys(set_names)),
+            plate_well=SEPARATOR.join(e.position for e in placed),
+        )
+        if submitted_as == "plate" and len(placed) > 1:
+            row.note = "Samples in several wells: give the library one well."
+        keyed.append((sort_key(placed[0], layout_type) + (library.id,), row))
+
+    keyed.sort(key=lambda item: item[0])
+    rows = [row for _, row in keyed]
+
+    # Libraries of one sample (e.g. gene expression and antibody capture) share its well; the prep plate can hold only one
+    wells: dict[tuple[str, str], list[SubmissionLayoutRow]] = {}
+    for row in rows:
+        if row.submitted_as == "plate" and not row.note:
+            wells.setdefault((row.plate, row.plate_well), []).append(row)
+    for shared in wells.values():
+        if len(shared) > 1:
+            for row in shared:
+                row.note = "Well shared with another library of the prep: give each library its own well."
+    return rows
+
+
+def num_submission_plates(rows: list[SubmissionLayoutRow]) -> int:
+    """Number of distinct plates the prep's libraries were handed in on."""
+    return len({plate for row in rows if row.submitted_as == "plate" for plate in row.plate.split(SEPARATOR)})

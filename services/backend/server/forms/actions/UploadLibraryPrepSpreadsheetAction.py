@@ -211,7 +211,8 @@ class UploadLibraryPrepSpreadsheetAction(HTMXForm):
                         plate_name = re.sub(r"^(\d+)\.0$", r"\1", str(plate_name).strip())
                         plate = session.save(
                             Q.plate.create(
-                                name=f"P-{form.lab_prep.name}-{plate_name}",
+                                # Pasted submission plates are long (request + plate name): cut to the column's length
+                                name=f"P-{form.lab_prep.name}-{plate_name}"[:models.Plate.name.type.length],
                                 num_cols=12, num_rows=8,
                                 owner=owner,
                             ),
