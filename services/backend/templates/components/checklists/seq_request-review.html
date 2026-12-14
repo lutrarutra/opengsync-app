@@ -222,12 +222,25 @@
                 {% else %}
                 <p class="text-danger">Sequencing Authorization not provided.</p>
                 {% endif %}
+                <hr>
                 {% if not auth_form_checked %}
-                <button type="button" class="btn btn-success"
+                <form class="d-flex align-items-end gap-2 flex-wrap"
                     hx-post="{{ url_for('check_seq_request_review_step', seq_request_id=seq_request.id, step='auth_form_checked') }}">
-                    Check
-                </button>
+                    <div>
+                        <label for="authorized-cost-cap-input" class="form-label mb-1"><b>Authorized Cost</b> <span class="text-muted">(0 if the form names none)</span></label>
+                        <input type="number" class="form-control" id="authorized-cost-cap-input" name="authorized_cost_cap"
+                            min="0" step="0.01" required style="max-width: 14rem;"
+                            value="{{ seq_request.authorized_cost_cap if seq_request.authorized_cost_cap is not none else '' }}"
+                            {% if seq_request.seq_auth_form_file is none %}disabled{% endif %}>
+                    </div>
+                    <button type="submit" class="btn btn-success" {% if seq_request.seq_auth_form_file is none %}disabled title="Upload the authorization form first"{% endif %}>
+                        Check
+                    </button>
+                </form>
                 {% else %}
+                <div class="row mb-2">
+                    {{ metadata_group("Authorized Cost", seq_request.authorized_cost_cap, class="col-4") }}
+                </div>
                 <button type="button" class="btn btn-warning"
                     hx-post="{{ url_for('uncheck_seq_request_review_step', seq_request_id=seq_request.id, step='auth_form_checked') }}">
                     Uncheck

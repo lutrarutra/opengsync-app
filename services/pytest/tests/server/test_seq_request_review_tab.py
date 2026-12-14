@@ -1,6 +1,7 @@
 """Seq request page: placement of the insider 'Review' tab across request statuses."""
 
 import re
+from decimal import Decimal
 
 import pytest
 import sqlalchemy as sa
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, actions, models, categories as C
 
-from ..db.create_units import create_seq_request, create_library, create_project, create_sample, create_contact, create_protocol
+from ..db.create_units import create_seq_request, create_library, create_project, create_sample, create_contact, create_protocol, create_file
 from ._http import get, post_form, flush_redis, assert_htmx_redirect
 
 REVIEW_TAB = 'data-bs-target="#request-review-tab"'
@@ -86,8 +87,9 @@ def test_raw_samples_count_skips_not_relevant_steps(client: TestClient, session:
     seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
     seq_request.status = C.SeqRequestStatus.ACCEPTED
     seq_request.review_checklist = {step: True for step in MANUAL_STEPS}
+    seq_request.authorized_cost_cap = Decimal("0")
     session.save(seq_request)
-    session.commit()
+    _attach_auth_form(session, seq_request)
     flush_redis(client)
 
     html = get(client, f"/seq_requests/{seq_request.id}", insider_token).text
@@ -426,3 +428,97 @@ def test_library_read_structure_expression(session: SyncSession, user):
     assert session.scalars(
         sa.select(models.Library.id).where(models.Library.seq_request_id == seq_request.id, models.Library.read_structure.is_(None))
     ).all() == [missing.id]
+
+
+# ── Check Sequencing Authorization Form: needs the form and its authorized cost ──
+
+
+def _attach_auth_form(session: SyncSession, seq_request: models.SeqRequest) -> None:
+    auth_form = create_file(session, seq_request=seq_request)
+    auth_form.type = C.MediaFileType.SEQ_AUTH_FORM
+    session.commit()
+
+
+def _submitted(session: SyncSession, user, auth_form: bool = True) -> models.SeqRequest:
+    seq_request = create_seq_request(session, user)
+    seq_request.status = C.SeqRequestStatus.SUBMITTED
+    session.save(seq_request)
+    session.commit()
+    if auth_form:
+        _attach_auth_form(session, seq_request)
+    return seq_request
+
+
+def _check_auth_form(client: TestClient, token: str, seq_request_id: int, data: dict):
+    return post_form(client, f"/htmx/seq_requests/{seq_request_id}/review-check/auth_form_checked", data, token=token, htmx=True)
+
+
+def _stored(session: SyncSession, seq_request_id: int) -> models.SeqRequest:
+    session.expire_all()
+    return session.get_one(sa.select(models.SeqRequest).where(models.SeqRequest.id == seq_request_id))
+
+
+@pytest.mark.parametrize("raw, expected", [("1234.5", Decimal("1234.50")), ("0", Decimal("0.00")), ("99,99", Decimal("99.99"))])  # type: ignore[attr-defined]
+def test_check_auth_form_stores_cost(client: TestClient, session: SyncSession, user, insider_token: str, raw: str, expected: Decimal):
+    seq_request = _submitted(session, user)
+
+    assert_htmx_redirect(_check_auth_form(client, insider_token, seq_request.id, {"authorized_cost_cap": raw}), f"/seq_requests/{seq_request.id}")
+
+    stored = _stored(session, seq_request.id)
+    assert stored.authorized_cost_cap == expected
+    assert stored.get_review_checklist()["auth_form_checked"] is True
+
+
+@pytest.mark.parametrize("raw", ["", "-1", "abc", "nan", "1e12"])  # type: ignore[attr-defined]
+def test_check_auth_form_rejects_missing_or_invalid_cost(client: TestClient, session: SyncSession, user, insider_token: str, raw: str):
+    seq_request = _submitted(session, user)
+
+    assert _check_auth_form(client, insider_token, seq_request.id, {"authorized_cost_cap": raw}).status_code == 400
+
+    stored = _stored(session, seq_request.id)
+    assert stored.authorized_cost_cap is None
+    assert not stored.get_review_checklist()["auth_form_checked"]
+
+
+def test_check_auth_form_requires_uploaded_form(client: TestClient, session: SyncSession, user, insider_token: str):
+    seq_request = _submitted(session, user, auth_form=False)
+
+    assert _check_auth_form(client, insider_token, seq_request.id, {"authorized_cost_cap": "100"}).status_code == 400
+
+    stored = _stored(session, seq_request.id)
+    assert stored.authorized_cost_cap is None
+    assert not stored.get_review_checklist()["auth_form_checked"]
+
+
+def test_auth_form_step_unchecked_without_cost_or_form(session: SyncSession, user):
+    # Requests checked before the cost existed, or whose form was removed afterwards, show the step unchecked
+    seq_request = _submitted(session, user)
+    seq_request.review_checklist = {"auth_form_checked": True}
+    session.save(seq_request)
+    session.commit()
+    assert _stored(session, seq_request.id).get_review_checklist()["auth_form_checked"] is False
+
+    seq_request = _stored(session, seq_request.id)
+    seq_request.authorized_cost_cap = Decimal("10")
+    session.save(seq_request)
+    session.commit()
+    assert _stored(session, seq_request.id).get_review_checklist()["auth_form_checked"] is True
+
+    session.delete(_stored(session, seq_request.id).seq_auth_form_file)
+    session.commit()
+    assert not _stored(session, seq_request.id).get_review_checklist()["auth_form_checked"]
+
+
+def test_review_renders_cost_input_and_checked_cost(client: TestClient, session: SyncSession, user, insider_token: str):
+    seq_request = _submitted(session, user)
+    flush_redis(client)
+    path = f"/htmx/seq_requests/{seq_request.id}/review-checklist"
+
+    html = get(client, path, insider_token, htmx=True).text
+    assert 'name="authorized_cost_cap"' in html
+
+    assert_htmx_redirect(_check_auth_form(client, insider_token, seq_request.id, {"authorized_cost_cap": "1500"}))
+    flush_redis(client)
+    html = get(client, path, insider_token, htmx=True).text
+    assert 'name="authorized_cost_cap"' not in html
+    assert "Authorized Cost" in html and "1500.00" in html

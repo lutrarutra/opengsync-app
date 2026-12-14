@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
@@ -40,6 +41,8 @@ class SeqRequest(Base):
     description: Mapped[str | None] = mapped_column(sa.String(1024), nullable=True)
     special_requirements: Mapped[str | None] = mapped_column(sa.String(1024), nullable=True)
     billing_code: Mapped[str | None] = mapped_column(sa.String(256), nullable=True)
+    authorized_cost_cap: Mapped[Decimal | None] = mapped_column(sa.Numeric(12, 2), sa.CheckConstraint("authorized_cost_cap >= 0", name="ck_seq_request_authorized_cost_cap_non_negative"), nullable=True, default=None)
+    """Cost authorized on the sequencing authorization form, entered on review (0 if the form names none)."""
     
     data_delivery_mode: Mapped[DataDeliveryMode] = mapped_column(EnumColumn[DataDeliveryMode](DataDeliveryMode), nullable=False, name="data_delivery_mode_id", key="data_delivery_mode")
     read_type: Mapped[ReadType] = mapped_column(EnumColumn[ReadType](ReadType), nullable=False, name="read_type_id", key="read_type")
@@ -198,7 +201,10 @@ class SeqRequest(Base):
         checklist["check_barcodes"] = self.submission_type not in [SubmissionType.POOLED_LIBRARIES, SubmissionType.UNPOOLED_LIBRARIES] or self.all_indices_validated()
         checklist["index_check"] = None if self.submission_type in [SubmissionType.RAW_SAMPLES, SubmissionType.QC_ONLY] else self.all_indices_validated()
         checklist["check_protocols"] = self.all_library_read_structures_set() if self.submission_type in [SubmissionType.POOLED_LIBRARIES, SubmissionType.UNPOOLED_LIBRARIES] else None
-        checklist["auth_form_checked"] = checklist.get("auth_form_checked", None if self.seq_auth_form_file is None else False)
+        # Checked only while the authorization form and its cost are on the request
+        checklist["auth_form_checked"] = None if self.seq_auth_form_file is None else (
+            bool(checklist.get("auth_form_checked")) and self.authorized_cost_cap is not None
+        )
         checklist["submission_layout_checked"] = checklist.get("submission_layout_checked", None if not self.submission_layout else False)
         checklist["submission_processed"] = self.status > SeqRequestStatus.SUBMITTED
 

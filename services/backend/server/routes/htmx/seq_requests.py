@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import Literal
 
@@ -564,6 +565,21 @@ def check_seq_request_review_step(
         raise exc.BadRequestException(f"Unknown review step '{step}'.")
 
     seq_request = session.get_one(Q.seq_request.select(id=seq_request_id))
+
+    if step == "auth_form_checked":
+        if seq_request.seq_auth_form_file is None:
+            raise exc.BadRequestException("Sequencing authorization form not uploaded.")
+        raw = str((request.state.form_data or {}).get("authorized_cost_cap") or "").strip().replace(",", ".")
+        if not raw:
+            raise exc.BadRequestException("Enter the authorized cost (0 if the form names none).")
+        try:
+            cost = Decimal(raw)
+        except InvalidOperation:
+            raise exc.BadRequestException(f"Authorized cost '{raw}' is not a number.")
+        if not cost.is_finite() or cost < 0 or cost >= Decimal("1e10"):
+            raise exc.BadRequestException("Authorized cost must be between 0 and 9,999,999,999.99.")
+        seq_request.authorized_cost_cap = cost.quantize(Decimal("0.01"))
+        session.save(seq_request)
 
     checklists.set_step(session, seq_request, step, checked=True, actor_id=current_user.id)
 
