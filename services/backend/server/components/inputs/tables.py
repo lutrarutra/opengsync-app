@@ -153,6 +153,7 @@ class LibrarySelectTableField(SelectTableField):
         indexed: bool | None = None,
         pooled: bool | None = None,
         qc_only: bool | None = None,
+        in_lab_prep: bool | None = None,
         select_all: bool = False,
         required: bool = True,
         default: list[int] | None = None,
@@ -184,6 +185,8 @@ class LibrarySelectTableField(SelectTableField):
             self.query_params["pooled"] = json.dumps(pooled)
         if qc_only is not None:
             self.query_params["qc_only"] = json.dumps(qc_only)
+        if in_lab_prep is not None:
+            self.query_params["in_lab_prep"] = json.dumps(in_lab_prep)
 
     @property
     def table_url(self) -> responses.URL:

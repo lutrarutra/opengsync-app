@@ -139,6 +139,7 @@ def render_library_table(
     indexed: bool | None = Query(None, description="Filter libraries by whether they are indexed"),
     pooled: bool | None = Query(None, description="Filter libraries by whether they are pooled"),
     qc_only: bool | None = Query(None, description="Only libraries of QC-only requests (true) or of other requests (false)"),
+    in_lab_prep: bool | None = Query(None, description="Filter libraries by whether they are in a lab prep"),
     state: TableState = Depends(LibraryTable.params),
     current_user: models.User = Depends(dependencies.require_user),
     session: SyncSession = Depends(dependencies.db_session),
@@ -152,9 +153,10 @@ def render_library_table(
         indexed=indexed,
         pooled=pooled,
         qc_only=qc_only,
+        in_lab_prep=in_lab_prep,
     )
     table = LibraryTable(state, route="render_library_table", user=current_user)
-    table.url_params.update({k: v for k, v in {"indexed": indexed, "pooled": pooled, "qc_only": qc_only}.items() if v is not None})
+    table.url_params.update({k: v for k, v in {"indexed": indexed, "pooled": pooled, "qc_only": qc_only, "in_lab_prep": in_lab_prep}.items() if v is not None})
 
     if pool_id is not None:
         if session.get_access_level(Q.pool.permissions(pool_id, current_user.id)) < C.AccessLevel.READ:

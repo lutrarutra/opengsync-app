@@ -400,14 +400,14 @@ def merge_pool(session: Session, merged_pool_id: int, pool_ids: Sequence[int], f
 
 
 def qc_prep_library_error(lab_prep: models.LabPrep, library: models.Library) -> str | None:
-    """Why the library cannot be added to the prep, or None. QC preps take only QC-only libraries
-    that are in no prep yet (draft to stored); other preps never take QC-only libraries."""
+    """Why the library cannot be added to the prep, or None. No prep takes a library that is already in another prep;
+    QC preps take only QC-only libraries (draft to stored); other preps never take QC-only libraries."""
     is_qc_only = library.seq_request.submission_type == C.SubmissionType.QC_ONLY
+    if library.lab_prep_id is not None and library.lab_prep_id != lab_prep.id:
+        return f"Library '{library.name}' is already in another prep."
     if lab_prep.is_qc:
         if not is_qc_only:
             return f"Library '{library.name}' is not from a QC-only request."
-        if library.lab_prep_id is not None and library.lab_prep_id != lab_prep.id:
-            return f"Library '{library.name}' is already in another prep."
         if library.status not in C.LibraryStatus.qc_prep_addable():
             return f"Library '{library.name}' is {library.status.label} and cannot be added to a QC prep."
     elif is_qc_only:

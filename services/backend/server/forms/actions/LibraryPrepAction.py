@@ -17,6 +17,7 @@ class LibraryPrepAction(HTMXForm):
         "Libraries",
         "library-prep",
         status_in=[LibraryStatus.ACCEPTED],
+        in_lab_prep=False,  # a stale PREPARING library without a prep still shows when the status filter allows it
         select_all=True,
         required=True,
     )

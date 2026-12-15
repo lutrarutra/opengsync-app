@@ -300,3 +300,68 @@ def test_remove_library_of_another_prep_is_404(
     assert response.status_code == 404
     session.expire_all()
     assert session.get_one(Q.library.select(id=libraries[0].id)).lab_prep_id == other.id
+
+
+# ── Libraries already in a prep ─────────────────────────────────────────────
+
+
+def test_render_picker_hides_libraries_in_a_prep(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+):
+    lab_prep, _ = _lab_prep_with_accepted_libraries(session, user, num_libraries=1)
+
+    response = get(client, _render_path(lab_prep.id), insider_token)
+
+    assert response.status_code == 200
+    assert "in_lab_prep=false" in response.text
+
+
+def test_library_table_in_lab_prep_filter_keeps_stale_preparing(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+):
+    lab_prep, libraries = _lab_prep_with_accepted_libraries(session, user, num_libraries=2)
+    in_prep, stale = libraries
+    for library in libraries:
+        library.status = C.LibraryStatus.PREPARING
+    in_prep.lab_prep_id = lab_prep.id
+    session.commit()
+
+    def ids(in_lab_prep: str) -> set[int]:
+        response = get(client, "/htmx/libraries/render-table-page", insider_token, params={
+            "in_lab_prep": in_lab_prep, "browse": "library-prep", "status_in": json.dumps([C.LibraryStatus.PREPARING.id]),
+        })
+        assert response.status_code == 200
+        return {lib.id for lib in libraries if f'id="library-row-{lib.id}"' in response.text}
+
+    assert ids("false") == {stale.id}
+    assert ids("true") == {in_prep.id}
+
+
+def test_submit_rejects_library_in_another_prep(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+):
+    lab_prep, libraries = _lab_prep_with_accepted_libraries(session, user, num_libraries=1)
+    other = _create_lab_prep(session, user)
+    libraries[0].status = C.LibraryStatus.PREPARING
+    libraries[0].lab_prep_id = other.id
+    session.commit()
+
+    response = post_form(
+        client,
+        _submit_path(lab_prep.id),
+        _payload(selected_library_ids=json.dumps([libraries[0].id])),
+        token=insider_token,
+    )
+
+    assert_form_invalid(response, contains="is already in another prep")
+    session.expire_all()
+    assert session.get_one(Q.library.select(id=libraries[0].id)).lab_prep_id == other.id
