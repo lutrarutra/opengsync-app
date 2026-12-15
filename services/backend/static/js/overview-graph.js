@@ -9,6 +9,9 @@
 // Samples and libraries of the same group (pool, lab prep or request) are bundled into one node with a
 // status breakdown when their column is large; "+" expands a bundle, "−" on a member bundles it again.
 //
+// An edge may carry a change ("added", "removed", "mux"), drawn in its colour: the confirmation of the sample
+// links workflow shows the links it adds and removes this way (`renderData`, the graph embedded in a page).
+//
 // Data: GET …/overview (server/core/overview.py). React and React Flow come from esm.sh with the same
 // pinned versions as status-graph.js.
 
@@ -41,6 +44,11 @@ const TONES = {
     inactive: "#6c757d",
 };
 const NO_STATUS = "#ced4da";
+const CHANGES = {
+    added: { stroke: "#198754" },
+    removed: { stroke: "#dc3545", strokeDasharray: "6 4" },
+    mux: { stroke: "#fd7e14" },
+};
 const ZOOM_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";  // React Flow's zoom activation key
 
 let modulesPromise = null;
@@ -136,7 +144,7 @@ function prepare(data) {
     const bundleable = new Set([...groups].filter(([, members]) => members.length > 1).map(([key]) => key));
     const bundled = new Set([...bundleable].filter((key) => perKind.get(groups.get(key)[0].kind) > EXPAND_LIMIT));
     const status = (n) => (n.status === undefined ? null : data.statuses[n.kind]?.[n.status] ?? null);
-    const href = (n) => (data.links[n.kind] ? data.links[n.kind].replace("{id}", n.ref) : null);
+    const href = (n) => (data.links[n.kind] && !n.nolink ? data.links[n.kind].replace("{id}", n.ref) : null);
     // room for the column headers: title, status bar and the status chips
     const chips = Math.max(0, ...data.columns.map((c) => new Set(nodes.filter((n) => n.kind === c.kind && n.status !== undefined).map((n) => n.status)).size));
     const headerHeight = 34 + Math.ceil(chips / CHIPS_PER_ROW) * 21;
@@ -164,10 +172,11 @@ function layout(model, bundled, nodeWidth) {
     for (const e of data.edges) {
         const source = unitOf.get(e.source), target = unitOf.get(e.target);
         const key = `${source}->${target}`;
-        if (!edges.has(key)) edges.set(key, { id: key, source, target, count: 0, labels: new Set(), lanes: new Set() });
+        if (!edges.has(key)) edges.set(key, { id: key, source, target, count: 0, labels: new Set(), lanes: new Set(), changes: new Set() });
         const edge = edges.get(key);
         edge.count += 1;
         if (e.label) edge.labels.add(e.label);
+        edge.changes.add(e.change ?? null);
         for (const lane of e.lanes ?? []) edge.lanes.add(lane);
     }
     const left = new Map(), right = new Map();
@@ -559,6 +568,8 @@ function render(container, [React, ReactDOMClient, XY], data) {
             const on = traced?.edges.has(e.id);
             const label = e.labels.size === 1 && e.count === 1 ? [...e.labels][0] : e.count > 1 ? `${e.count}` : undefined;
             const lanes = [...e.lanes].sort((a, b) => a - b);
+            // a change colours the edge when all of its links have it
+            const change = e.changes.size === 1 ? CHANGES[[...e.changes][0]] : undefined;
             return {
                 id: e.id, source: e.source, target: e.target,
                 ...(lanes.length ? { type: "lanes", data: { lanes, dim: !!traced && !on } } : { label }),
@@ -566,7 +577,8 @@ function render(container, [React, ReactDOMClient, XY], data) {
                 style: {
                     stroke: on ? "var(--bs-primary, #0d6efd)" : "var(--bs-secondary-color, #6c757d)",
                     strokeWidth: Math.min(1 + Math.log2(e.count), 7) + (on ? 0.5 : 0),
-                    opacity: traced ? (on ? 0.9 : 0.08) : 0.35,
+                    opacity: traced ? (on ? 0.9 : 0.08) : change ? 0.85 : 0.35,
+                    ...(change && !on ? change : {}),
                 },
                 labelBgPadding: [3, 1], labelBgBorderRadius: 3,
                 zIndex: on ? 1 : 0,
@@ -624,6 +636,17 @@ function render(container, [React, ReactDOMClient, XY], data) {
     }
 
     ReactDOMClient.createRoot(container).render(h(ReactFlowProvider, null, h(Graph)));
+}
+
+// Renders a graph of `data` into `container`, which is shown and sized (position: relative with a height),
+// e.g. a graph embedded in a page instead of a popup.
+export function renderData(container, data) {
+    return loadModules()
+        .then((modules) => render(container, modules, data))
+        .catch((err) => {
+            console.warn("Overview not available:", err);
+            container.innerHTML = '<div class="ov-empty">The overview could not be loaded.</div>';
+        });
 }
 
 // Mounts the graphs of a popup (overview-graph.jinja2), each the first time it is shown: the current view's

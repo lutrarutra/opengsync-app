@@ -19,8 +19,14 @@
         {% endfor %}
         <ul class="nav nav-tabs" role="tablist">
             <li class="nav-item" role="presentation">
-                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sample-links-layout-tab"
-                    type="button" role="tab" aria-controls="sample-links-layout-tab" aria-selected="true">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sample-links-overview-tab"
+                    type="button" role="tab" aria-controls="sample-links-overview-tab" aria-selected="true">
+                    Overview
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#sample-links-layout-tab"
+                    type="button" role="tab" aria-controls="sample-links-layout-tab" aria-selected="false">
                     New Layout
                 </button>
             </li>
@@ -40,7 +46,29 @@
             {% endif %}
         </ul>
         <div class="tab-content">
-            <div class="tab-pane fade show active" id="sample-links-layout-tab" role="tabpanel" tabindex="0">
+            <div class="tab-pane fade show active" id="sample-links-overview-tab" role="tabpanel" tabindex="0">
+                <div class="d-flex flex-wrap gap-3 small text-muted my-2">
+                    <span>Projects, samples and the libraries with changes:</span>
+                    <span><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" stroke="#198754" stroke-width="2"/></svg> added</span>
+                    <span><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" stroke="#dc3545" stroke-width="2" stroke-dasharray="6 4"/></svg> removed</span>
+                    <span><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" stroke="#fd7e14" stroke-width="2"/></svg> multiplexing changed</span>
+                    <span><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" stroke="#6c757d" stroke-width="2" opacity=".35"/></svg> unchanged</span>
+                </div>
+                <div id="sample-links-overview-graph" style="position: relative; height: 65vh;">
+                    <div class="spinner-border cemm-blue" role="status"><span class="visually-hidden">Loading...</span></div>
+                </div>
+                <script type="application/json" id="sample-links-overview-data">{{ overview | tojson }}</script>
+                <script>
+                    (function () {
+                        const container = document.getElementById("sample-links-overview-graph");
+                        const data = JSON.parse(document.getElementById("sample-links-overview-data").textContent);
+                        // once laid out: the graph sizes itself to its container
+                        requestAnimationFrame(() => import("{{ url_for('static', filename='js/overview-graph.js') }}")
+                            .then((module) => module.renderData(container, data)));
+                    })();
+                </script>
+            </div>
+            <div class="tab-pane fade" id="sample-links-layout-tab" role="tabpanel" tabindex="1">
                 <table class="table table-sm align-middle">
                     <thead>
                         <tr>
@@ -76,7 +104,7 @@
                     {% endfor %}
                 </table>
             </div>
-            <div class="tab-pane fade" id="sample-links-removed-tab" role="tabpanel" tabindex="1">
+            <div class="tab-pane fade" id="sample-links-removed-tab" role="tabpanel" tabindex="2">
                 {% if removed %}
                 <table class="table table-sm align-middle">
                     <thead>
@@ -121,7 +149,7 @@
                 {% endif %}
             </div>
             {% if new_samples %}
-            <div class="tab-pane fade" id="sample-links-new-tab" role="tabpanel" tabindex="2">
+            <div class="tab-pane fade" id="sample-links-new-tab" role="tabpanel" tabindex="3">
                 <table class="table table-sm align-middle">
                     <thead>
                         <tr>

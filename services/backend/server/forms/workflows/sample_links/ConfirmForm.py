@@ -6,7 +6,7 @@ from fastapi import Depends, Response
 
 from opengsync_db import models, queries as Q, SyncSession, categories as C, actions
 
-from ....core import dependencies, exceptions as exc
+from ....core import dependencies, exceptions as exc, overview
 from ....core.context import ctx
 from ....components import inputs
 from ...HTMXForm import RouteFunc, htmx_route
@@ -59,6 +59,8 @@ class Changes:
     orphans: pd.DataFrame
     """Samples of removed links that have no library left (sample_id, sample_name)."""
     new_samples: pd.DataFrame
+    affected_library_ids: set[int] = field(default_factory=set)
+    """Libraries with a changed link."""
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -139,7 +141,41 @@ def compute_changes(workflow: SampleLinksWorkflow, session: SyncSession) -> Chan
         if len(sample_sets) > 1:
             warnings.append(f"The libraries of sample pool '{pool}' do not all have the same samples.")
 
-    return Changes(links=links, removed=removed, orphans=orphans, new_samples=new_samples, warnings=warnings)
+    return Changes(
+        links=links, removed=removed, orphans=orphans, new_samples=new_samples,
+        affected_library_ids=changed_library_ids, warnings=warnings,
+    )
+
+
+GRAPH_CHANGES = {"added": "added", "reused": "added", "new sample": "added", "mux changed": "mux", "unchanged": None}
+GRAPH_NOTES = {"reused": "reused", "new sample": "new"}
+
+
+def overview_links(changes: Changes) -> list[dict]:
+    """The links of the libraries with changes, removed ones included, for ``overview.sample_links_graph``."""
+    projects = dict(zip(changes.new_samples["sample_name"], changes.new_samples["project_id"]))
+    orphans = set(changes.orphans["sample_id"].astype(int))
+    links = []
+    for _, row in changes.links[changes.links["library_id"].isin(changes.affected_library_ids)].iterrows():
+        project_id = row["project_id"] if pd.notna(row["sample_id"]) else projects.get(row["sample_name"])
+        links.append({
+            "library_id": int(row["library_id"]),
+            "sample_id": int(row["effective_id"]) if pd.notna(row["effective_id"]) else None,
+            "sample_name": row["sample_name"],
+            "project_id": int(project_id) if project_id is not None and pd.notna(project_id) else None,
+            "change": GRAPH_CHANGES[row["state"]],
+            "note": GRAPH_NOTES.get(row["state"]),
+        })
+    for _, row in changes.removed.iterrows():
+        links.append({
+            "library_id": int(row["library_id"]),
+            "sample_id": int(row["sample_id"]),
+            "sample_name": row["sample_name"],
+            "project_id": int(row["project_id"]) if pd.notna(row["project_id"]) else None,
+            "change": "removed",
+            "note": "no libraries left" if int(row["sample_id"]) in orphans else None,
+        })
+    return links
 
 
 def _records(df: pd.DataFrame, columns: list[str]) -> list[dict]:
@@ -194,6 +230,7 @@ class ConfirmForm(SampleLinksWorkflowStep):
         self._context["organism_names"] = sample_columns.organism_names(
             [int(organism_id) for organism_id in new_samples["organism_id"].dropna()]
         ) if new_samples["organism_id"].notna().any() else {}
+        self._context["overview"] = overview.sample_links_graph(ctx.session, overview_links(changes), insider=True)
         self._context["warnings"] = changes.warnings
         self._context["num_changed"] = changes.num_changed
         self._context["delete_ids"] = self.selected_delete_ids()

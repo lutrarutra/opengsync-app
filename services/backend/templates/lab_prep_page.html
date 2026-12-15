@@ -34,6 +34,13 @@
                             Re-Sequence Libraries
                         </button>
                     <li>
+                        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#fullscreen-modal"
+                                hx-get="{{ url_for('SampleLinksWorkflow.Begin', lab_prep_id=lab_prep.id) }}"
+                                hx-target="#fullscreen-modal-content" hx-swap="innerHTML">
+                            Edit Sample Links
+                        </button>
+                    </li>
+                    <li>
                         {{
                             confirm_action_button(
                                 text="Delete Prep",

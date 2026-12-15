@@ -98,12 +98,15 @@ class Graph:
         self, kind: str, obj_id: int, label: str, *,
         status: ExtendedEnum | None = None, sub: str | None = None, aside: str | None = None, group: tuple[str, str] | None = None,
         facts: Iterable[tuple[str, str | None]] = (), metrics: dict[str, float] | None = None,
-        link_id: int | None = None,
+        link_id: int | None = None, linked: bool = True,
     ) -> str:
+        """`linked`: False for a record without a page (e.g. a sample that is not created yet)."""
         node_id = f"{kind}-{obj_id}"
         if node_id in self.nodes:
             return node_id
         node: dict[str, Any] = {"id": node_id, "kind": kind, "ref": link_id if link_id is not None else obj_id, "label": label}
+        if not linked:
+            node["nolink"] = True
         if status is not None:
             node["status"] = status.id
         if sub:
@@ -120,13 +123,18 @@ class Graph:
         self.nodes[node_id] = node
         return node_id
 
-    def link(self, source: str, target: str, *, label: str | None = None, lanes: list[int] | None = None) -> None:
-        """`lanes`: of a pool on its experiment, shown as badges on the edge."""
+    def link(
+        self, source: str, target: str, *, label: str | None = None, lanes: list[int] | None = None, change: str | None = None,
+    ) -> None:
+        """`lanes`: of a pool on its experiment, shown as badges on the edge. `change`: "added", "removed" or "mux"
+        (an edit's changed link), drawn in its colour."""
         extra: dict[str, Any] = {}
         if label:
             extra["label"] = label
         if lanes:
             extra["lanes"] = lanes
+        if change:
+            extra["change"] = change
         self.edges.setdefault((source, target), extra)
 
     def to_json(self) -> dict[str, Any]:
@@ -423,4 +431,54 @@ def experiment_graph(session: SyncSession, experiment_id: int) -> dict[str, Any]
         for link in pool.lane_links:
             if link.experiment_id == experiment_id and link.lane_num in lanes:
                 g.link(pool_node, lanes[link.lane_num])
+    return g.to_json()
+
+
+def sample_links_graph(session: SyncSession, links: Iterable[dict[str, Any]], insider: bool) -> dict[str, Any]:
+    """Projects → samples → libraries of an edit of sample links (forms/workflows/sample_links), before it is saved.
+
+    ``links``: one per link to show, with ``library_id``, ``sample_id`` (None for a sample that is not created
+    yet), ``sample_name``, ``project_id``, ``change`` ("added", "removed", "mux" or None) and ``note`` (shown next
+    to the sample's name, e.g. "new"). A new sample's link to its project is "added".
+    """
+    links = list(links)
+    library_ids = sorted({link["library_id"] for link in links})
+    sample_ids = sorted({link["sample_id"] for link in links if link["sample_id"] is not None})
+    project_ids = sorted({link["project_id"] for link in links if link["project_id"] is not None})
+    libraries = {library.id: library for library in session.scalars(
+        sa.select(models.Library).where(models.Library.id.in_(library_ids)).options(*_library_options())
+    )} if library_ids else {}
+    samples = {sample.id: sample for sample in session.scalars(
+        sa.select(models.Sample).where(models.Sample.id.in_(sample_ids)).options(orm.selectinload(models.Sample.organism))
+    )} if sample_ids else {}
+    projects = {project.id: project for project in session.scalars(
+        sa.select(models.Project).where(models.Project.id.in_(project_ids))
+    )} if project_ids else {}
+
+    g = Graph([("project", "Projects"), ("sample", "Samples"), ("library", "Libraries")], insider)
+    library_nodes = {
+        library.id: _add_library(g, library, None, _library_group(library, True, insider))
+        for library in sorted(libraries.values(), key=lambda lib: (lib.seq_request_id, lib.pool_id or 0, lib.name))
+    }
+    new_ids: dict[str, int] = {}
+    for link in sorted(links, key=lambda link: link["sample_name"]):
+        project = projects.get(link["project_id"]) if link["project_id"] is not None else None
+        group = (f"project-{project.id}", project.identifier_display) if project is not None else None
+        if (sample := samples.get(link["sample_id"])) is not None:
+            sample_node = g.add(
+                "sample", sample.id, sample.name, status=sample.status, aside=link["note"], group=group,
+                sub=project.identifier_display if project is not None else None,
+                facts=[("Project", project.identifier_display if project is not None else None), ("Organism", sample.organism.name)],
+            )
+        else:
+            # Not created yet: an id of its own, below the ids of the database
+            new_id = new_ids.setdefault(link["sample_name"], -len(new_ids) - 1)
+            sample_node = g.add(
+                "sample", new_id, link["sample_name"], aside=link["note"], group=group, linked=False,
+                sub=project.identifier_display if project is not None else None,
+                facts=[("Project", project.identifier_display if project is not None else None)],
+            )
+        g.link(sample_node, library_nodes[link["library_id"]], change=link["change"])
+        if project is not None:
+            g.link(_add_project(g, project), sample_node, change="added" if sample is None else None)
     return g.to_json()

@@ -6,6 +6,7 @@ Nothing is written before the confirmation.
 """
 
 import json
+import re
 import uuid
 from typing import Any
 
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C, actions
 
-from ...db.create_units import create_library, create_project, create_sample, create_seq_request, organism
+from ...db.create_units import create_lab_prep, create_library, create_project, create_sample, create_seq_request, organism
 from .._http import assert_flash, assert_form_invalid, assert_htmx_redirect, get, post_form, spreadsheet_payload
 from .library_annotation._workflow import spreadsheet_records
 
@@ -30,12 +31,16 @@ def _url(client: TestClient, route: str) -> str:
 
 
 class Run:
-    """A run of the workflow on the libraries of one request."""
+    """A run of the workflow on the libraries of one request (or of a lab prep)."""
 
-    def __init__(self, client: TestClient, token: str, seq_request: models.SeqRequest):
+    def __init__(self, client: TestClient, token: str, seq_request: models.SeqRequest | None = None, lab_prep_id: int | None = None):
         self.client = client
         self.token = token
-        self.params: dict[str, Any] = {"uuid": str(uuid.uuid4()), "seq_request_id": seq_request.id}
+        self.params: dict[str, Any] = {"uuid": str(uuid.uuid4())}
+        if seq_request is not None:
+            self.params["seq_request_id"] = seq_request.id
+        if lab_prep_id is not None:
+            self.params["lab_prep_id"] = lab_prep_id
 
     def begin(self):
         return get(self.client, _url(self.client, "Begin"), self.token, params=self.params)
@@ -385,3 +390,68 @@ def test_links_changed_meanwhile_are_not_overwritten(setup: Setup, run: Run):
 
     assert_form_invalid(response, "changed since this edit started")
     assert setup.samples(library_a) == {"Smpl1": None, "Smpl2": None}
+
+
+def _overview(response) -> dict:
+    match = re.search(r'<script type="application/json" id="sample-links-overview-data">(.*?)</script>', response.text, re.DOTALL)
+    assert match is not None, "no overview in response"
+    return json.loads(match.group(1))
+
+
+def test_confirm_overview_shows_changed_links(setup: Setup, run: Run):
+    library_a = setup.library([setup.s1])
+    library_b = setup.library([setup.s2])
+    library_c = setup.library([setup.s3])  # unchanged: not in the overview
+    run.select(library_a, library_b, library_c)
+
+    confirm = run.links([library_a.id, setup.s2.id], [library_b.id, "New_Sample_1"], [library_c.id, setup.s3.id])
+    assert confirm.status_code == 200, confirm.text
+    confirm = run.post("NewSamplesForm.Submit", spreadsheet_payload(NEW_SAMPLE_COLUMNS, [["New_Sample_1", setup.project.id, organism(setup.session, "Human").id]]))
+    confirm = run.post("AttributesForm.Submit", spreadsheet_payload(["Sample"], [["New_Sample_1"]]))
+    assert confirm.status_code == 200, confirm.text
+
+    graph = _overview(confirm)
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    assert [column["kind"] for column in graph["columns"]] == ["project", "sample", "library"]
+    assert {node["ref"] for node in nodes.values() if node["kind"] == "library"} == {library_a.id, library_b.id}
+    new = next(node for node in nodes.values() if node["label"] == "New_Sample_1")
+    assert new.get("nolink") and new["aside"] == "new"
+    changes = {(nodes[e["source"]]["label"], nodes[e["target"]]["label"]): e.get("change") for e in graph["edges"]}
+    assert changes[("Smpl1", library_a.name)] == "removed"
+    assert changes[("Smpl2", library_a.name)] == "added"
+    assert changes[("Smpl2", library_b.name)] == "removed"
+    assert changes[("New_Sample_1", library_b.name)] == "added"
+    assert changes[(setup.project.title, "New_Sample_1")] == "added"
+    assert changes[(setup.project.title, "Smpl1")] is None
+
+
+# ── Context ─────────────────────────────────────────────────────────────────
+
+
+def test_lab_prep_context_selects_only_its_libraries(client: TestClient, session: SyncSession, setup: Setup, insider_token: str, user):
+    lab_prep = create_lab_prep(session, user)
+    in_prep = setup.library([setup.s1])
+    outside = setup.library([setup.s2])
+    in_prep.lab_prep_id = lab_prep.id
+    session.save(in_prep, flush=True)
+    session.commit()
+
+    run = Run(client, insider_token, lab_prep_id=lab_prep.id)
+    begun = run.begin()
+    assert begun.status_code == 200
+    assert f"lab_prep_id={lab_prep.id}" in begun.text
+
+    assert run.post("SelectLibrariesForm.Submit", {"selected_library_ids": json.dumps([outside.id])}).status_code == 404
+    response = run.post("SelectLibrariesForm.Submit", {"selected_library_ids": json.dumps([in_prep.id])})
+    assert response.status_code == 200, response.text
+    assert [row["Library"] for row in spreadsheet_records(response)] == [in_prep.id]
+
+
+def test_request_context_rejects_other_libraries(client: TestClient, session: SyncSession, setup: Setup, run: Run, user):
+    other = create_library(session, user, create_seq_request(session, user))
+    session.commit()
+    assert run.begin().status_code == 200
+
+    response = run.post("SelectLibrariesForm.Submit", {"selected_library_ids": json.dumps([other.id])})
+
+    assert response.status_code == 404
