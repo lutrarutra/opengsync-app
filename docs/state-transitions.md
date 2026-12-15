@@ -284,7 +284,7 @@ Table `project`, enum `ProjectStatus`.
 | Status | Id | Description | Set by |
 |---|---|---|---|
 | DRAFT | 0 | Project has been created but no samples have been submitted for sequencing. | `request.complete_sas`, `project.unarchive` |
-| PROCESSING | 1 | Project is being worked on in the lab. | `request.accept`, `project.unarchive`, `worker.project_reopen` |
+| PROCESSING | 1 | Project is being worked on in the lab. | `request.complete_sas`, `request.accept`, `project.unarchive`, `worker.project_reopen` |
 | SEQUENCED | 2 | All libraries are sequenced. We are working on data processing. | `worker.project_sequenced` |
 | DELIVERED | 3 | Project is completed and data is delivered. | `project.share_data`, `api.release_project`, `project.mark_shared`, `project.complete`, `project.unarchive` |
 | ARCHIVED | 11 | Data is archived. | `project.archive` |
@@ -302,6 +302,7 @@ stateDiagram-v2
     SEQUENCED --> DELIVERED : project.share_data, api.release_project, project.mark_shared
     SEQUENCED --> PROCESSING : worker.project_reopen
     [*] --> DRAFT : request.complete_sas
+    [*] --> PROCESSING : request.complete_sas
     any --> ARCHIVED : project.archive
     any --> DELIVERED : project.complete
     any --> PROCESSING : request.accept
@@ -340,11 +341,11 @@ Table `library`, enum `LibraryStatus`.
 | Status | Id | Description | Set by |
 |---|---|---|---|
 | DRAFT | 0 | Draft plan of the library | `request.complete_sas`, `request.return` |
-| SUBMITTED | 1 | Submitted plan with sequencing request for review | `request.submit` |
+| SUBMITTED | 1 | Submitted plan with sequencing request for review | `request.complete_sas`, `request.submit` |
 | ACCEPTED | 2 | Library plan was accepted for sequencing | `request.clone`, `library.reseq`, `request.accept`, `prep.remove_library`, `prep.delete` |
 | PREPARING | 3 | Library is being prepared for sequencing | `library.reseq_single`, `prep.add_libraries`, `prep.pool_libraries` |
 | STORED | 4 | Library is received and stored | `request.clone`, `library.reseq`, `receipt.store_samples`, `prep.remove_library`, `prep.delete`, `pool.remove_libraries` |
-| POOLED | 5 | Library is prepared and pooled and ready for sequencing | `pool.clone`, `request.clone`, `request.accept`, `receipt.store_samples`, `prep.pool_libraries` |
+| POOLED | 5 | Library is prepared and pooled and ready for sequencing | `request.complete_sas`, `pool.clone`, `request.clone`, `request.accept`, `receipt.store_samples`, `prep.pool_libraries` |
 | SEQUENCED | 6 | Sequencing is finished | `api.lane_reads`, `worker.rf_folder_missing`, `worker.rf_run_finished`, `worker.rf_folder_back`, `worker.library_sequenced` |
 | SHARED | 7 | Sequencing data is shared with the customer(s) | `project.share_data`, `api.release_project`, `project.mark_shared` |
 | FAILED | 10 | Sequencing of the library could not be completed | `prep.upload_table`, `prep.pool_libraries` |
@@ -390,9 +391,10 @@ stateDiagram-v2
     SUBMITTED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back, worker.library_sequenced
     [*] --> ACCEPTED : request.clone, library.reseq
     [*] --> DRAFT : request.complete_sas
-    [*] --> POOLED : pool.clone, request.clone
+    [*] --> POOLED : request.complete_sas, pool.clone, request.clone
     [*] --> PREPARING : library.reseq_single
     [*] --> STORED : request.clone, library.reseq
+    [*] --> SUBMITTED : request.complete_sas
     any --> FAILED : prep.upload_table, prep.pool_libraries
     any --> POOLED : request.accept, receipt.store_samples, prep.pool_libraries
     any --> STORED : receipt.store_samples
@@ -405,9 +407,9 @@ Table `pool`, enum `PoolStatus`.
 | Status | Id | Description | Set by |
 |---|---|---|---|
 | DRAFT | 0 | Draft plan of the pool | `request.complete_sas`, `request.return`, `prep.pool_libraries` |
-| SUBMITTED | 1 | Pool is submitted for review by a customer | `request.submit` |
-| ACCEPTED | 2 | Pool is accepted and waiting to be handed over for sequencing | `request.accept` |
-| STORED | 3 | Pool is stored and ready for sequencing | `request.clone`, `receipt.store_samples`, `prep.complete`, `qc.qubit`, `qc.ba_report` |
+| SUBMITTED | 1 | Pool is submitted for review by a customer | `request.complete_sas`, `request.submit` |
+| ACCEPTED | 2 | Pool is accepted and waiting to be handed over for sequencing | `request.complete_sas`, `request.accept` |
+| STORED | 3 | Pool is stored and ready for sequencing | `request.complete_sas`, `request.clone`, `receipt.store_samples`, `prep.complete`, `qc.qubit`, `qc.ba_report` |
 | SEQUENCED | 4 | Pool is sequenced | `api.lane_reads`, `worker.rf_folder_missing`, `worker.rf_run_finished`, `worker.rf_folder_back`, `worker.pool_sequenced` |
 | REJECTED | 10 | Pool was not accepted to be sequenced by staff | `request.reject` |
 | ARCHIVED | 11 | Pool is sequenced and the data is archived | by hand only (edit form or chosen status) |
@@ -427,8 +429,10 @@ stateDiagram-v2
     SUBMITTED --> REJECTED : request.reject
     SUBMITTED --> SEQUENCED : api.lane_reads, worker.rf_folder_missing, worker.rf_run_finished, worker.rf_folder_back
     SUBMITTED --> STORED : prep.complete
+    [*] --> ACCEPTED : request.complete_sas
     [*] --> DRAFT : request.complete_sas, prep.pool_libraries
-    [*] --> STORED : request.clone
+    [*] --> STORED : request.complete_sas, request.clone
+    [*] --> SUBMITTED : request.complete_sas
     any --> REPOOLED : pool.merge
     any --> STORED : receipt.store_samples
 ```
@@ -535,7 +539,7 @@ stateDiagram-v2
 | Operation | Kind | Effects | Guard / reason | Where |
 |---|---|---|---|---|
 | `request.create`<br>Create request | Action | Request: new → DRAFT<br>Delivery email: new → PENDING <sub>via `delivery_email_links`</sub> | — | `services/backend/server/forms/models/SeqRequestForm.py` |
-| `request.complete_sas`<br>Complete sample annotation sheet | Workflow | Project: new → DRAFT <sub>via `samples.project`</sub> — a new project is created<br>Sample: new → DRAFT <sub>via `samples`</sub> — raw-sample submissions; pooled-library submissions create samples without status<br>Library: new → DRAFT <sub>via `libraries`</sub><br>Pool: new → DRAFT <sub>via `pools`</sub> — pooled-library submissions | — | `services/backend/server/forms/workflows/library_annotation/CompleteSASForm.py` |
+| `request.complete_sas`<br>Complete sample annotation sheet | Workflow | Project: new → < SEQUENCED <sub>via `samples.project`</sub> — a new project is created; PROCESSING when an insider adds to a pooled-library request that is ACCEPTED or later<br>Sample: new → DRAFT <sub>via `samples`</sub> — raw-sample submissions; pooled-library submissions create samples without status<br>Library: new → DRAFT, SUBMITTED, POOLED <sub>via `libraries`</sub> — DRAFT; on a pooled-library request an insider completes after submission: SUBMITTED if the request is SUBMITTED, POOLED once it is ACCEPTED or later (not failed, rejected or archived)<br>Pool: new → < SEQUENCED <sub>via `pools`</sub> — pooled-library submissions; after submission the pool matches the request: SUBMITTED, ACCEPTED, or STORED once the request is SAMPLES_RECEIVED or later | — | `services/backend/server/forms/workflows/library_annotation/CompleteSASForm.py` |
 | `request.clone`<br>Clone request | Action | Request: new → DRAFT<br>Library: new → ACCEPTED, STORED, POOLED <sub>via `libraries`</sub> — POOLED (pooled), STORED (indexed), ACCEPTED (raw)<br>Pool: new → STORED <sub>via `pools`</sub> — pooled | — | `services/backend/server/routes/htmx/seq_requests.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py` |
 | `request.add_share_email`<br>Add delivery email | Action | Delivery email: new → PENDING <sub>via `delivery_email_links`</sub> | — | `services/backend/server/forms/actions/AddSeqRequestShareEmailAction.py` |
 | `request.submit`<br>Submit request | Action | Request: DRAFT → SUBMITTED<br>Library: DRAFT → SUBMITTED <sub>via `libraries`</sub><br>Pool: DRAFT → SUBMITTED <sub>via `pools`</sub> | guard: status is DRAFT and request is submittable (auth form uploaded, libraries annotated, share emails added) | `services/backend/server/forms/actions/SubmitSeqRequestAction.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:submit_seq_request` |

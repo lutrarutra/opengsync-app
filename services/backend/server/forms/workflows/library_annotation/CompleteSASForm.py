@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from loguru import logger
 import pandas as pd
 from fastapi import Depends, Response
@@ -46,6 +48,20 @@ class SamplePoolingTableRow(BaseModel):
     mux_pattern: str | None = None
     mux_read: str | None = None
     mux_type_id: int | None = None
+
+
+def pooled_statuses(request_status: C.SeqRequestStatus) -> tuple[C.LibraryStatus, C.PoolStatus, C.ProjectStatus]:
+    """Statuses of the libraries, pools and new project an insider adds to a pooled-library request after it was
+    submitted: what the request's own submit, accept and store steps gave the ones already there."""
+    RQ = C.SeqRequestStatus
+    if request_status == RQ.SUBMITTED:
+        return C.LibraryStatus.SUBMITTED, C.PoolStatus.SUBMITTED, C.ProjectStatus.DRAFT
+    if request_status == RQ.ACCEPTED:
+        return C.LibraryStatus.POOLED, C.PoolStatus.ACCEPTED, C.ProjectStatus.PROCESSING
+    if request_status in (RQ.SAMPLES_RECEIVED, RQ.PREPARED, RQ.DATA_PROCESSING, RQ.FINISHED):
+        return C.LibraryStatus.POOLED, C.PoolStatus.STORED, C.ProjectStatus.PROCESSING
+    # Draft, and requests that are failed, rejected or archived
+    return C.LibraryStatus.DRAFT, C.PoolStatus.DRAFT, C.ProjectStatus.DRAFT
 
 
 class CompleteSASForm(LibraryAnnotationWorkflowStep):
@@ -264,6 +280,11 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                     "A selected protocol no longer exists. Please go back to 'Specify Library Protocols' and choose again."
                 )
 
+            if form.submission_type == C.SubmissionType.POOLED_LIBRARIES:
+                library_status, pool_status, project_status = pooled_statuses(seq_request.status)
+            else:
+                library_status, pool_status, project_status = C.LibraryStatus.DRAFT, C.PoolStatus.DRAFT, C.ProjectStatus.DRAFT
+
             with run_operation(session, create_ops.SAS_COMPLETE, subject=seq_request):
                 if (project_id := form.workflow.metadata.get("project_id")) is not None:
                     project = session.get_one(Q.project.select(id=project_id))
@@ -272,7 +293,8 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                         title=form.workflow.metadata["project_title"],
                         description=form.workflow.metadata["project_description"],
                         owner_id=int(form.workflow.metadata["project_owner_id"]),
-                        group_id=seq_request.group_id
+                        group_id=seq_request.group_id,
+                        status=project_status,
                     ), flush=True)
 
                 predefined_attrs = [f"_attr_{attr.label}" for attr in C.AttributeType.as_list()]
@@ -348,7 +370,8 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                                 contact_email=form.workflow.metadata["pool_contact_email"],
                                 contact_phone=form.workflow.metadata["pool_contact_phone"],
                                 num_m_reads_requested=row.num_m_reads_requested,
-                                clone_number=0
+                                clone_number=0,
+                                status=pool_status,
                             ), flush=True)
 
                         form.pool_table.at[idx, "pool_id"] = pool.id
@@ -402,8 +425,10 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                         seq_depth_requested=row.seq_depth if row.seq_depth is not None else None,
                         protocol_id=row.protocol_id,
                         clone_number=0,
-                        status=C.LibraryStatus.DRAFT
+                        status=library_status
                     ), flush=True)
+                    if pool_status == C.PoolStatus.STORED:
+                        library.timestamp_stored_utc = datetime.now(timezone.utc)
 
                     form.library_table.at[idx, "library_id"] = library.id
                 

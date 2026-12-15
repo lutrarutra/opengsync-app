@@ -11,10 +11,15 @@ REQUEST_CREATE = operation(
 
 SAS_COMPLETE = operation(
     "request.complete_sas", "Complete sample annotation sheet", K.WORKFLOW, E.SEQ_REQUEST,
-    effect(E.PROJECT, NEW, PJ.DRAFT, via="samples.project", when="a new project is created"),
+    effect(E.PROJECT, NEW, [PJ.DRAFT, PJ.PROCESSING], via="samples.project",
+           when="a new project is created; PROCESSING when an insider adds to a pooled-library request that is ACCEPTED or later"),
     effect(E.SAMPLE, NEW, SA.DRAFT, via="samples", when="raw-sample submissions; pooled-library submissions create samples without status"),
-    effect(E.LIBRARY, NEW, LB.DRAFT, via="libraries"),
-    effect(E.POOL, NEW, PL.DRAFT, via="pools", when="pooled-library submissions"),
+    effect(E.LIBRARY, NEW, [LB.DRAFT, LB.SUBMITTED, LB.POOLED], via="libraries",
+           when="DRAFT; on a pooled-library request an insider completes after submission: SUBMITTED if the request is SUBMITTED, "
+                "POOLED once it is ACCEPTED or later (not failed, rejected or archived)"),
+    effect(E.POOL, NEW, [PL.DRAFT, PL.SUBMITTED, PL.ACCEPTED, PL.STORED], via="pools",
+           when="pooled-library submissions; after submission the pool matches the request: SUBMITTED, ACCEPTED, "
+                "or STORED once the request is SAMPLES_RECEIVED or later"),
     where=[B + "forms/workflows/library_annotation/CompleteSASForm.py"],
 )
 
