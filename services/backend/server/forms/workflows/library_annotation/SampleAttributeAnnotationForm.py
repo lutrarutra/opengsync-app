@@ -3,27 +3,20 @@ from typing import cast
 import pandas as pd
 from fastapi import Depends, Response
 
-from opengsync_db import models, categories as C
+from opengsync_db import models
 
 from ....core import exceptions as exc
 from ....components import inputs
 from ....components.tables import TextColumn, DBObjectColumn, StaticSpreadsheet
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 from ...HTMXForm import RouteFunc, htmx_route
-from ....components.tables import MissingCellValue
+from ...common import sample_columns
 
 SAMPLE_COLUMNS = ("sample_id", "sample_name")
 
 
 
-_SEX_VALUES = {"f": "female", "female": "female", "w": "female", "m": "male", "male": "male"}
-
-
-def _normalize_sex(value):
-    """One spelling per value for downstream analysis ('F', 'f', 'Female' -> 'female'); others kept as given."""
-    if pd.isna(value):
-        return value
-    return _SEX_VALUES.get(str(value).strip().lower(), value)
+_normalize_sex = sample_columns.normalize_sex
 
 class SampleAttributeAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
@@ -33,7 +26,7 @@ class SampleAttributeAnnotationForm(LibraryAnnotationWorkflowStep):
     predefined_columns: list = [
         # Samples of the previous step, existing ones by "name [id]", new ones by "name [new]"
         DBObjectColumn(("sample_id", "sample_name"), "Sample", 300, categories={}, required=True, unique=True, read_only=True),
-    ] + [TextColumn(t.label, t.label.replace("_", " ").title(), 100, max_length=models.SampleAttribute.MAX_NAME_LENGTH) for t in C.AttributeType.as_list()[1:]]
+    ] + sample_columns.predefined_attribute_columns()
 
     spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=predefined_columns, allow_col_rename=True, allow_new_cols=True, allow_new_rows=False)
 
@@ -110,39 +103,18 @@ class SampleAttributeAnnotationForm(LibraryAnnotationWorkflowStep):
             df = form.spreadsheet.data
             sample_table = form.workflow.tables["sample_table"]
 
-            if df.columns.str.len().min() < 3:
-                shortest_col = df.columns[df.columns.str.len() == df.columns.str.len().min()].values[0]
-                form.spreadsheet.add_general_error(f"Column: '{shortest_col}', specify more descriptive column name by right-clicking column and 'Rename this column'",)
+            if not sample_columns.check_attribute_column_names(form.spreadsheet, df):
                 raise exc.FormValidationException(form)
 
             missing_samples = sample_table.loc[~sample_table["sample_name"].isin(df["sample_name"]), "sample_name"].values.tolist()
             if len(missing_samples) > 0:
                 form.spreadsheet.add_general_error(f"Sample(s) not found in the sample table: {', '.join(missing_samples)}")
 
-            for col in df.columns:
-                if col not in form.spreadsheet.columns.keys() and col not in SAMPLE_COLUMNS:
-                    form.spreadsheet.add_column(TextColumn(label=col, name=col.replace("_", " ").title(), width=100, max_length=models.SampleAttribute.MAX_NAME_LENGTH))
-
-            for idx, row in df.iterrows():
-                for col in df.columns:
-                    if col in SAMPLE_COLUMNS:
-                        continue
-                    
-                    if pd.isna(df[col]).all():
-                        continue
-                    
-                    if pd.isna(row[col]):
-                        column = form.spreadsheet.columns[col].name if col in form.spreadsheet.columns else col
-                        form.spreadsheet.add_error(idx, col, MissingCellValue(
-                            f"Missing value for '{column}': a column must be filled for every sample or left empty (use 'NA' if not applicable)."
-                        ))
-
+            sample_columns.add_attribute_columns(form.spreadsheet, df, SAMPLE_COLUMNS)
+            sample_columns.check_attributes_filled(form.spreadsheet, df, SAMPLE_COLUMNS)
             form.assert_valid()
 
-            df = df.dropna(how="all")
-            for col in df.columns:
-                if col.lower() == "sex":
-                    df[col] = df[col].map(_normalize_sex)
+            df = sample_columns.clean_attributes(df)
 
             for idx, row in df.iterrows():
                 sample_name = row["sample_name"]

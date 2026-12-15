@@ -1,0 +1,11 @@
+{% extends "workflows/sample_links/_spreadsheet_step.html" %}
+{% block title %}Edit Sample Links (Oligo Multiplexing){% endblock %}
+{% block help %}
+<ul>
+    <li><b>Sample Name</b>: name of the sample after demultiplexing</li>
+    <li><b>Multiplexing Pool</b>: the sample pool of the libraries</li>
+    <li>Either a kit oligo: <b>Kit</b> + <b>Feature</b>, or a custom one: <b>Sequence</b> + <b>Pattern</b> + <b>Read</b> (<b>Feature</b> optional).</li>
+    <li>Each oligo can be used once per pool.</li>
+</ul>
+<p>The oligo applies to the sample in every oligo- or antibody-hashing multiplexed library of the pool. Links keep the oligo's sequence, pattern and read.</p>
+{% endblock %}

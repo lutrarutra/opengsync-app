@@ -1,25 +1,20 @@
-import pandas as pd
 from fastapi import Depends, Response
 
-from opengsync_db import categories as C, models
+from opengsync_db import categories as C
 
 from ....core import responses, exceptions as exc
 from ....utils import parsing
 from ....components import inputs
-from ....components.tables import TextColumn, DuplicateCellValue, InvalidCellValue
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
+from ...common import mux_annotation
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 class OCMAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-ocm_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
-        TextColumn("sample_name", "Sample Name", 300, required=True, read_only=True),
-        TextColumn("sample_pool", "Multiplexing Pool", 300, required=True, read_only=True),
-        TextColumn("barcode_id", "Barcode ID", 200, required=True, max_length=models.links.SampleLibraryLink.MAX_MUX_FIELD_LENGTH, clean_up_fnc=lambda x: str(x).strip().upper()),
-    ])
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.ocm_columns())
 
-    allowed_barcodes = [f"OB{i}" for i in range(1, 5)]
+    allowed_barcodes = mux_annotation.OCM_BARCODES
 
     @classmethod
     def is_applicable(cls, workflow: "LibraryAnnotationWorkflow") -> bool:
@@ -53,22 +48,7 @@ class OCMAnnotationForm(LibraryAnnotationWorkflowStep):
             form: OCMAnnotationForm = Depends(OCMAnnotationForm.Validate()),
         ) -> Response:
             df = form.spreadsheet.data
-
-            def padded_barcode_id(s: str) -> str:
-                number = ''.join(filter(str.isdigit, s))
-                return f"OB{number}"
-            
-            df["barcode_id"] = df["barcode_id"].apply(lambda s: padded_barcode_id(s) if pd.notna(s) else None)
-            duplicate_annotation = df.duplicated(subset=["sample_pool", "barcode_id"], keep=False)
-
-            for i, (idx, row) in enumerate(df.iterrows()):
-                if duplicate_annotation[i]:
-                    form.spreadsheet.add_error(idx, "barcode_id", DuplicateCellValue("Duplicate 'Barcode ID' in the same 'Sample Pool' is not allowed."))
-                    continue
-                
-                if row["barcode_id"] not in OCMAnnotationForm.allowed_barcodes:
-                    form.spreadsheet.add_error(idx, "barcode_id", InvalidCellValue(f"Barcode ID must be one of {OCMAnnotationForm.allowed_barcodes}."))
-
+            mux_annotation.validate_ocm(form.spreadsheet, df)
             form.assert_valid()
             
             form.sample_pooling_table["mux_barcode"] = parsing.map_columns(form.sample_pooling_table, df, idx_columns=["sample_name", "sample_pool"], col="barcode_id")

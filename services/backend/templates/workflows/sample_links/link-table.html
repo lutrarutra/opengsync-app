@@ -1,0 +1,56 @@
+{% from "components/legends.jinja2" import spreadsheet_error_legend with context %}
+<div id="sample-links-table-container" class="modal-content">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Edit Sample Links</h1>
+        <button type="button" class="btn-close modal-close-btn-confirm" aria-label="Close" onclick="confirm_close_modal('#fullscreen-modal')"></button>
+    </div>
+    <div class="modal-body tab-body">
+        <ul class="nav nav-tabs" role="tablist" style="height: 42px;">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sample-links-spreadsheet-tab"
+                    type="button" role="tab" aria-controls="sample-links-spreadsheet-tab" aria-selected="true">Spreadsheet</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link help-tab-btn" data-bs-toggle="tab" data-bs-target="#sample-links-help-tab"
+                    type="button" role="tab" aria-controls="sample-links-help-tab" aria-selected="false">Help</button>
+            </li>
+        </ul>
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="sample-links-spreadsheet-tab" role="tabpanel" tabindex="0">
+                {{ form.spreadsheet.render(submit_btn_id="submit-sample-links-table-btn", target_element_id="sample-links-table-container") }}
+            </div>
+            <div class="tab-pane fade" id="sample-links-help-tab" role="tabpanel" tabindex="1">
+                <div class="input-help">
+                    <p>Each row links a sample to a library. Nothing is changed until you confirm in the last step.</p>
+                    <ul>
+                        <li><b>Delete a row</b> to remove the sample from the library.</li>
+                        <li><b>Add a row</b> to add a sample to a library: search the sample by name in the <b>Sample</b> column.</li>
+                        <li><b>Type a new name</b> in the <b>Sample</b> column to create a new sample. Its project, organism and attributes are asked next.
+                            The same new name on several rows is one sample, linked to each of their libraries.</li>
+                        <li><b>Library</b> searches the libraries selected in the first step only.</li>
+                        <li>A library that is not multiplexed has exactly one sample, and every library keeps at least one.</li>
+                    </ul>
+                    <p>Multiplexing (barcodes, wells, oligos) is annotated in the next steps, one per multiplexing type of the libraries.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id">
+            {{ form.workflow.uuid }}
+        </div>
+        <div class="footer-info">
+            {{ spreadsheet_error_legend() }}
+        </div>
+        <div class="footer-controls">
+            <button type="button" class="btn btn-warning submit-form-btn"
+            hx-target="#sample-links-table-container" hx-swap="outerHTML"
+            hx-get="{{ form.previous_url }}">
+                Back
+            </button>
+            <button class="btn btn-primary submit-form-btn" type="button" id="submit-sample-links-table-btn">
+                Next
+            </button>
+        </div>
+    </div>
+</div>

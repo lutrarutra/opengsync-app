@@ -316,6 +316,7 @@
                 {% if current_user.is_insider and seq_request.submission_type != C.SubmissionType.QC_ONLY %}
                 {{ workflow_tile("Re-Sequence Libraries", "Clone libraries for re-sequencing. Libraries will be added to the original (this) sequencing request.", url_for('ReseqAction.Begin', seq_request_id=seq_request.id), img="redo.svg") }}
                 {{ workflow_tile("Edit Libraries", "Make changes to libraries.", url_for('RelibWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-pencil-square") }}
+                {{ workflow_tile("Edit Sample Links", "Add, remove or create samples of libraries and change their multiplexing.", url_for('SampleLinksWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-diagram-3") }}
                 {% endif %}
             </div>
             {% if not current_user.is_insider and seq_request.submission_type not in [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES] %}
@@ -400,7 +401,7 @@
                 <h4>Principal Investigator</h4>
                 <div class="row">
                     {% if seq_request.pi_contact %}
-                    {{ metadata_group("name", seq_request.pi_contact.name, class="col-6 col-xl-4") }}
+                    {{ metadata_group("Name", seq_request.pi_contact.name, class="col-6 col-xl-4") }}
                     {{ 
                         metadata_group_email_link(
                             "Email", seq_request.pi_contact.email, class="col-6 col-xl-4",
@@ -408,7 +409,7 @@
                         )
                     }}
                     {% else %}
-                    {{ metadata_group("name", "", class="col-6 col-xl-4") }}
+                    {{ metadata_group("Name", "", class="col-6 col-xl-4") }}
                     {{ metadata_group("Email", "", class="col-6 col-xl-4") }}
                     {% endif %}
                 </div>

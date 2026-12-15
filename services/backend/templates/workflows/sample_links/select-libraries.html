@@ -1,0 +1,44 @@
+<div class="modal-content" id="sample-links-workflow-container">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Edit Sample Links (Select Libraries)</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    </div>
+    <div class="modal-body tab-body">
+        {{ form.csrf_token.render() }}
+        {{ form.render_general_errors() }}
+        <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sample-links-libraries-tab"
+                    type="button" role="tab" aria-controls="sample-links-libraries-tab" aria-selected="true">
+                    Libraries
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button id="{{ form.selected_library_ids.id }}-tab-btn" class="nav-link" data-bs-toggle="tab" data-bs-target="#sample-links-selected-libraries-tab"
+                    type="button" role="tab" aria-controls="sample-links-selected-libraries-tab" aria-selected="false">
+                    Selected Libraries {{ tab_count(form.selected_library_ids.data | length) }}
+                </button>
+            </li>
+        </ul>
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="sample-links-libraries-tab" role="tabpanel" tabindex="0">
+                {{ form.selected_library_ids.render() }}
+            </div>
+            <div class="tab-pane fade" id="sample-links-selected-libraries-tab" role="tabpanel" tabindex="1">
+                {{ form.selected_library_ids.render_selected_table() }}
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer" id="popup-footer">
+        <div class="footer-id">
+        </div>
+        <div class="footer-info">
+            Select the libraries whose samples you want to change.
+        </div>
+        <div class="footer-controls">
+            <button id="submit-sample-links-select-btn" class="btn btn-primary"
+            hx-include="#sample-links-workflow-container" hx-target="#sample-links-workflow-container" hx-swap="outerHTML"
+            hx-post="{{ form.post_url }}">Next</button>
+        </div>
+    </div>
+</div>

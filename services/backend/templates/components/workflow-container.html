@@ -9,6 +9,7 @@
     {{ workflow_tile("Check Sequencing Index Constrains", "Check wether you have valid barcode index configuration for sequencing.", url_for('BarcodeConstraintsAction.Begin'), modal="xl", bi="bi-alphabet") }}
     {{ workflow_tile("Merge Pools", "Merge pools by combining all libraries from selected pools into a new pool.", url_for('MergePoolsWorkflow.Begin'), img="merge.svg") }}
     {{ workflow_tile("Edit Libraries", "Make changes to libraries.", url_for('RelibWorkflow.Begin'), bi="bi-pencil-square") }}
+    {{ workflow_tile("Edit Sample Links", "Add, remove or create samples of libraries and change their multiplexing.", url_for('SampleLinksWorkflow.Begin'), bi="bi-diagram-3") }}
     {{ workflow_tile("Re-Index Libraries", "Make changes to library indices.", url_for('ReindexWorkflow.Begin'), img="barcode.svg") }}
     {{ workflow_tile("Prepare Libraries", "Prepare libraries in the pool", url_for('LabPrepForm.Create'), modal="xl", img="prepare.svg") }}
     {{ workflow_tile("Create Experiment", "Create a new sequencing experiment.", url_for('ExperimentForm.Create'), modal="xl", img="sequencer.svg") }}

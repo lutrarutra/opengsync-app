@@ -1,25 +1,19 @@
-import re
-
 import pandas as pd
 from loguru import logger
 from fastapi import Depends, Response
 
-from opengsync_db import categories as C, models
+from opengsync_db import categories as C
 
 from ....utils import parsing
 from ....components import inputs
-from ....components.tables import TextColumn, DuplicateCellValue, InvalidCellValue
 from ...HTMXForm import RouteFunc, htmx_route
+from ...common import mux_annotation
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 class FlexAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-flex_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
-        TextColumn("sample_name", "Sample Name", 300, required=True, read_only=True),
-        TextColumn("sample_pool", "Multiplexing Pool", 300, required=True, read_only=True),
-        TextColumn("barcode_id", "Barcode ID", 200, required=True, max_length=models.links.SampleLibraryLink.MAX_MUX_FIELD_LENGTH),
-    ])
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.flex_columns())
 
     @classmethod
     def is_applicable(cls, workflow: "LibraryAnnotationWorkflow") -> bool:
@@ -70,36 +64,9 @@ class FlexAnnotationForm(LibraryAnnotationWorkflowStep):
             form: FlexAnnotationForm = Depends(FlexAnnotationForm.Validate()),
         ) -> Response:
             df = form.spreadsheet.data
-
-            # Normalise BC-style 'bc1' / '1' / 'BC01' to 'BC001' and check the barcode exists for the selected Flex kit.
-            # Other barcodes (e.g. Flex v2 'A-F01') are taken as-is. Multiple barcodes per sample are separated by ';'.
-            max_barcode = {
-                C.ServiceType.TENX_SC_4_PLEX_FLEX.id: 4,
-                C.ServiceType.TENX_SC_16_PLEX_FLEX.id: 16,
-            }.get(form.workflow.metadata["service_type_id"])
-            for idx, row in df.iterrows():
-                if pd.isna(barcode_id := row["barcode_id"]):
-                    continue
-                if not (parts := [b.strip() for b in str(barcode_id).split(";") if b.strip()]):
-                    form.spreadsheet.add_error(idx, "barcode_id", InvalidCellValue("'Barcode ID' is empty."))
-                    continue
-                barcodes = []
-                for barcode in parts:
-                    if (match := re.fullmatch(r"(?:BC)?0*(\d{1,3})", barcode.upper())) is None:
-                        barcodes.append(barcode)
-                    elif int(match.group(1)) == 0:
-                        form.spreadsheet.add_error(idx, "barcode_id", InvalidCellValue(f"'{barcode}' is not a Flex probe barcode, expected e.g. 'BC001'."))
-                    elif max_barcode is not None and int(match.group(1)) > max_barcode:
-                        form.spreadsheet.add_error(idx, "barcode_id", InvalidCellValue(f"Barcode must be between BC001 and BC{max_barcode:03d} for this Flex kit."))
-                    else:
-                        barcodes.append(f"BC{int(match.group(1)):03d}")
-                df.at[idx, "barcode_id"] = ";".join(barcodes)
-
-            duplicated = df.duplicated(subset=["sample_pool", "barcode_id"] if "sample_pool" in df.columns else ["barcode_id"], keep=False) & pd.notna(df["barcode_id"])        
-            for idx, _ in df.iterrows():
-                if duplicated.at[idx]:
-                    form.spreadsheet.add_error(idx, "barcode_id", DuplicateCellValue("Duplicate 'Barcode ID' in the same 'Sample Pool' is not allowed."))
-                    
+            mux_annotation.validate_flex(
+                form.spreadsheet, df, mux_annotation.FLEX_MAX_BARCODE.get(form.workflow.metadata["service_type_id"]),
+            )
             form.assert_valid()
             
             sample_pooling_table = form.workflow.tables["sample_pooling_table"]
@@ -117,7 +84,7 @@ class FlexAnnotationForm(LibraryAnnotationWorkflowStep):
 
             library_table = form.workflow.tables["library_table"]
             abc_libraries = library_table.loc[library_table["library_type_id"] == C.LibraryType.TENX_SC_ABC_FLEX.id, "library_name"].values.tolist()
-            sample_pooling_table.loc[sample_pooling_table["library_name"].isin(abc_libraries), "mux_barcode"] = sample_pooling_table.loc[sample_pooling_table["library_name"].isin(abc_libraries), "mux_barcode"].str.replace(r"(?<![^;])BC(?=\d{3}(?:;|$))", "AB", regex=True)
+            sample_pooling_table.loc[sample_pooling_table["library_name"].isin(abc_libraries), "mux_barcode"] = mux_annotation.flex_abc_barcodes(sample_pooling_table.loc[sample_pooling_table["library_name"].isin(abc_libraries), "mux_barcode"])
             form.workflow.tables["sample_pooling_table"] = sample_pooling_table
 
             # library_table from the previous step already has one library per pool and type; rebuilding

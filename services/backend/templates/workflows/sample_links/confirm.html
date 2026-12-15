@@ -1,0 +1,189 @@
+{% set state_badges = {
+    "added": "text-bg-success",
+    "new sample": "text-bg-primary",
+    "reused": "text-bg-info",
+    "mux changed": "text-bg-warning",
+    "unchanged": "text-bg-light",
+} %}
+<div id="sample-links-confirm-container" class="modal-content">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Edit Sample Links (Confirm)</h1>
+        <button type="button" class="btn-close modal-close-btn-confirm" aria-label="Close" onclick="confirm_close_modal('#fullscreen-modal')"></button>
+    </div>
+    <div class="modal-body tab-body">
+        {{ form.csrf_token.render() }}
+        {{ form.delete_sample_ids.render() }}
+        {{ form.render_general_errors() }}
+        {% for warning in warnings %}
+        <div class="alert alert-warning py-2 mb-2"><i class="bi bi-exclamation-triangle"></i> {{ warning }}</div>
+        {% endfor %}
+        <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#sample-links-layout-tab"
+                    type="button" role="tab" aria-controls="sample-links-layout-tab" aria-selected="true">
+                    New Layout
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#sample-links-removed-tab"
+                    type="button" role="tab" aria-controls="sample-links-removed-tab" aria-selected="false">
+                    Removed Samples {{ tab_count(removed | length) }}
+                </button>
+            </li>
+            {% if new_samples %}
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#sample-links-new-tab"
+                    type="button" role="tab" aria-controls="sample-links-new-tab" aria-selected="false">
+                    New Samples {{ tab_count(new_samples | length) }}
+                </button>
+            </li>
+            {% endif %}
+        </ul>
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="sample-links-layout-tab" role="tabpanel" tabindex="0">
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th>Sample</th>
+                            <th>Change</th>
+                            <th>Barcode</th>
+                            <th>Pattern</th>
+                            <th>Read</th>
+                        </tr>
+                    </thead>
+                    {% for library in libraries %}
+                    <tbody>
+                        <tr class="table-active">
+                            <th colspan="5">
+                                {{ library.name }}
+                                <span class="text-muted fw-normal">
+                                    · pool {{ library.pool }}
+                                    · {{ library.mux_type or "not multiplexed" }}
+                                    · {{ library.status.display_name }}
+                                </span>
+                            </th>
+                        </tr>
+                        {% for link in library.links %}
+                        <tr>
+                            <td>{{ link.sample_label }}</td>
+                            <td><span class="badge {{ state_badges[link.state] }}">{{ link.state }}</span></td>
+                            <td><code>{{ link.mux_barcode or "" }}</code></td>
+                            <td><code>{{ link.mux_pattern or "" }}</code></td>
+                            <td>{{ link.mux_read or "" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    {% endfor %}
+                </table>
+            </div>
+            <div class="tab-pane fade" id="sample-links-removed-tab" role="tabpanel" tabindex="1">
+                {% if removed %}
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th>Library</th>
+                            <th>Sample</th>
+                            <th>Barcode</th>
+                            <th>Pattern</th>
+                            <th>Read</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for link in removed %}
+                        <tr>
+                            <td>{{ link.library_name }}</td>
+                            <td>{{ link.sample_name }}</td>
+                            <td><code>{{ link.mux_barcode or "" }}</code></td>
+                            <td><code>{{ link.mux_pattern or "" }}</code></td>
+                            <td>{{ link.mux_read or "" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p class="text-muted mt-2">No sample is removed from a library.</p>
+                {% endif %}
+                {% if orphans %}
+                <h6 class="mt-3">Samples left without libraries</h6>
+                <p class="text-muted">These samples are not linked to any library after this change. They are kept unless you choose to delete them.</p>
+                <ul class="list-unstyled" id="sample-links-orphans">
+                    {% for sample in orphans %}
+                    <li class="form-check">
+                        <input class="form-check-input sample-links-orphan" type="checkbox" value="{{ sample.sample_id }}"
+                            id="sample-links-orphan-{{ sample.sample_id }}" {{ "checked" if sample.sample_id in delete_ids else "" }}
+                            onchange="sampleLinksSetDeleteIds()">
+                        <label class="form-check-label" for="sample-links-orphan-{{ sample.sample_id }}">
+                            Delete <b>{{ sample.sample_name }}</b>
+                        </label>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </div>
+            {% if new_samples %}
+            <div class="tab-pane fade" id="sample-links-new-tab" role="tabpanel" tabindex="2">
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th>Sample</th>
+                            <th></th>
+                            <th>Project</th>
+                            <th>Organism</th>
+                            {% for label in attribute_columns.values() %}
+                            <th>{{ label }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sample in new_samples %}
+                        <tr>
+                            <td>{{ sample.sample_name }}</td>
+                            <td>
+                                {% if sample.sample_id is not none %}
+                                <span class="badge text-bg-info" title="The project has a sample with this name: it is linked instead.">reused</span>
+                                {% else %}
+                                <span class="badge text-bg-primary">new</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ project_names.get(sample.project_id, "") }}</td>
+                            <td>
+                                {% if sample.organism_id is not none %}{{ organism_names.get(sample.organism_id, "") }}{% else %}{{ sample.organism_name }} (new){% endif %}
+                            </td>
+                            {% for column in attribute_columns %}
+                            <td>{{ sample[column] if sample[column] is not none else "" }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+        <script>
+            function sampleLinksSetDeleteIds() {
+                const ids = Array.from(document.querySelectorAll("#sample-links-orphans .sample-links-orphan:checked")).map(el => el.value);
+                document.querySelector("#sample-links-confirm-container input[name='{{ form.delete_sample_ids.name }}']").value = ids.join(",");
+            }
+        </script>
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id">
+            {{ form.workflow.uuid }}
+        </div>
+        <div class="footer-info">
+            {{ num_changed }} change{{ "s" if num_changed != 1 else "" }} to save.
+        </div>
+        <div class="footer-controls">
+            <button type="button" class="btn btn-warning submit-form-btn"
+            hx-target="#sample-links-confirm-container" hx-swap="outerHTML"
+            hx-get="{{ form.previous_url }}">
+                Back
+            </button>
+            <button class="btn btn-success" type="button" id="submit-sample-links-confirm-btn"
+            hx-include="#sample-links-confirm-container" hx-target="#sample-links-confirm-container" hx-swap="outerHTML"
+            hx-post="{{ form.post_url }}">
+                Save
+            </button>
+        </div>
+    </div>
+</div>

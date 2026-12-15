@@ -3,6 +3,7 @@ import io
 import pandas as pd
 from sqlalchemy import orm
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 
 from opengsync_db import models, SyncSession, queries as Q, categories as C, actions
 
@@ -161,6 +162,18 @@ def search_projects(
             stmt = Q.project.select(viewer_id=current_user.id, statement=stmt)
 
     return query_options.search_response(session, stmt, page=page, option=query_options.project_option)
+
+@router.get("/query", dependencies=[Depends(dependencies.require_insider)])
+def query_projects(
+    word: str | None = Query(None, description="Search word for project title or identifier"),
+    page: int = Query(0, ge=0, description="Page number, starting from 0"),
+    session: SyncSession = Depends(dependencies.db_session),
+) -> Response:
+    """Options for a spreadsheet QueryColumn: every project."""
+    return query_options.options_response(
+        session, Q.project.select(), columns=query_options.PROJECT_SEARCH_COLUMNS,
+        word=word, page=page, order_column=models.Project.title, label=query_options.project_label,
+    )
 
 @router.get("/{project_id}/export", dependencies=[Depends(dependencies.project_permissions)])
 def export_project_data(

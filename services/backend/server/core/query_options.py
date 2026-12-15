@@ -31,6 +31,15 @@ def kit_label(kit: models.Kit) -> str:
     return f"[{kit.identifier}] {kit.name}"
 
 
+def project_label(project: models.Project) -> str:
+    return project.search_name()
+
+
+def sample_label(sample: models.Sample) -> str:
+    """A sample by name and project: sample names are only unique within a project. Needs the project loaded."""
+    return f"{sample.name} · {sample.project.identifier or sample.project.title}"
+
+
 def search(stmt: sa.Select, columns: Sequence[Any], word: str | None, order_column: Any) -> sa.Select:
     """Filter and order ``stmt`` by ``word`` in ``columns``, only ordered by ``order_column`` without a word."""
     if not word:

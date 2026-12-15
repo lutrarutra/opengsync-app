@@ -4,7 +4,7 @@ import pandas as pd
 from fastapi import Depends, Response
 from pydantic import BaseModel
 
-from opengsync_db import models, categories as C, SyncSession, queries as Q, actions
+from opengsync_db import models, categories as C, SyncSession, queries as Q
 
 from ....core import dependencies, responses
 from ....core.context import ctx
@@ -12,6 +12,7 @@ from .... import utils
 from ....components import inputs
 from ....components.tables import TextColumn, QueryColumn, StaticSpreadsheet, InvalidCellValue, DuplicateCellValue
 from ...HTMXForm import RouteFunc, htmx_route
+from ...common import sample_columns
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 
@@ -27,15 +28,6 @@ def _sample_names(project_id: int | None) -> Callable[[Sequence[int]], dict[int,
     return lookup
 
 
-def _organism_names(ids: Sequence[int]) -> dict[int, str]:
-    return {organism.id: organism.name for organism in ctx.session.get_all(Q.organism.select(id_in=ids), limit=None)}
-
-
-def _resolve_organisms(texts: Sequence[str]) -> dict[str, int]:
-    """Pasted names, aliases (e.g. hg38) and tax ids of known organisms become their ids."""
-    return actions.resolve_organisms(ctx.session, texts)
-
-
 class SampleAnnotationForm(LibraryAnnotationWorkflowStep):
     template_path = "workflows/library_annotation/sas-sample_annotation.html"
     spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
@@ -49,13 +41,7 @@ class SampleAnnotationForm(LibraryAnnotationWorkflowStep):
             ),
         ),
         # A known organism (names and aliases resolve to it), or the name of a new one, created unverified on completion
-        QueryColumn(
-            "organism_id", "Organism", 300, required=True, url=lambda: responses.url_for("query_organisms"),
-            lookup=_organism_names, resolve=_resolve_organisms, allow_new=True,
-            name_column=TextColumn(
-                "organism_name", "Organism", 300, required=True, max_length=models.Organism.MAX_NAME_LENGTH, min_length=2,
-            ),
-        ),
+        sample_columns.organism_column(),
     ])
 
     def __init__(self, workflow: LibraryAnnotationWorkflow) -> None:
@@ -101,15 +87,7 @@ class SampleAnnotationForm(LibraryAnnotationWorkflowStep):
                 organism_id: int | None
                 organism_name: str | None = None
 
-            # A new organism needs a name: words like "unknown" or "other" are not one
-            for idx, row in utils.parsing.safe_iter(df, RowSchema):
-                if row.organism_id is None and row.organism_name is not None:
-                    key = Q.organism.normalize(row.organism_name)
-                    if not key or key in models.Organism.NOT_AN_ORGANISM:
-                        form.spreadsheet.add_error(idx, "organism_id", InvalidCellValue(
-                            f"'{row.organism_name}' is not an organism. Please name the organism, e.g. 'Human' or "
-                            "'Metagenome' for microbial communities, or contact us if you are unsure."
-                        ))
+            sample_columns.check_new_organisms(form.spreadsheet, df)
             form.assert_valid()
 
             # Existing samples keep their id and bring their attributes along (shown in the next step)

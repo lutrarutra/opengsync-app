@@ -1,0 +1,10 @@
+{% extends "workflows/sample_links/_spreadsheet_step.html" %}
+{% block title %}Edit Sample Links (On-Chip Multiplexing){% endblock %}
+{% block help %}
+<ul>
+    <li><b>Sample Name</b>: name of the sample after demultiplexing</li>
+    <li><b>Multiplexing Pool</b>: the sample pool of the libraries</li>
+    <li><b>Barcode ID</b>: 10X On-Chip Multiplexing barcode, one of <code>OB1</code>, <code>OB2</code>, <code>OB3</code>, <code>OB4</code>. Each barcode can be used once per pool.</li>
+</ul>
+<p>The barcode applies to the sample in every on-chip multiplexed library of the pool.</p>
+{% endblock %}

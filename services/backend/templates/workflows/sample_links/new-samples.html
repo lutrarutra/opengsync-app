@@ -1,0 +1,10 @@
+{% extends "workflows/sample_links/_spreadsheet_step.html" %}
+{% block title %}Edit Sample Links (New Samples){% endblock %}
+{% block help %}
+<p>The new sample names of the previous step. For each, choose:</p>
+<ul>
+    <li><b>Project</b>: the project the sample belongs to. It starts as the project most other samples of its libraries belong to.</li>
+    <li><b>Organism</b>: a known organism (names, aliases like <code>hg38</code> and tax ids are recognised), or the name of a new one.</li>
+</ul>
+<p>If the project already has a sample with this name, that sample is linked instead of creating a new one: its organism must match.</p>
+{% endblock %}

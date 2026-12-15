@@ -223,6 +223,22 @@ def query_samples(
     )
 
 
+
+@router.get("/query-all", dependencies=[Depends(dependencies.require_insider)])
+def query_all_samples(
+    word: str | None = Query(None, description="Search word for sample name"),
+    page: int = Query(0, ge=0, description="Page number, starting from 0"),
+    session: SyncSession = Depends(dependencies.db_session),
+) -> Response:
+    """Options for a spreadsheet QueryColumn: samples of every project that can be reused, i.e. are not rejected."""
+    stmt = Q.sample.select().where(models.Sample.status.is_distinct_from(C.SampleStatus.REJECTED)).options(
+        orm.joinedload(models.Sample.project),
+    )
+    return query_options.options_response(
+        session, stmt, columns=query_options.SAMPLE_SEARCH_COLUMNS,
+        word=word, page=page, order_column=models.Sample.name, label=query_options.sample_label,
+    )
+
 router.include_router(
     forms.models.SampleForm.Router(),
     dependencies=[Depends(dependencies.sample_permissions)],

@@ -2,23 +2,19 @@ import pandas as pd
 from loguru import logger
 from fastapi import Depends, Response
 
-from opengsync_db import categories as C, models
+from opengsync_db import categories as C
 
 from ....core import responses, exceptions as exc
 from ....utils import parsing
 from ....components import inputs
-from ....components.tables import TextColumn, DuplicateCellValue
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
+from ...common import mux_annotation
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 class ParseMuxAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-parse_mux_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
-        TextColumn("sample_name", "Sample Name", 300, required=True, read_only=True),
-        TextColumn("sample_pool", "Multiplexing Pool", 300, required=True, read_only=True),
-        TextColumn("well", "Well", 200, required=True, max_length=models.links.SampleLibraryLink.MAX_MUX_FIELD_LENGTH, clean_up_fnc=lambda x: str(x).strip().upper()),
-    ])
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.parse_columns())
 
     @classmethod
     def is_applicable(cls, workflow: "LibraryAnnotationWorkflow") -> bool:
@@ -51,12 +47,7 @@ class ParseMuxAnnotationForm(LibraryAnnotationWorkflowStep):
             form: ParseMuxAnnotationForm = Depends(ParseMuxAnnotationForm.Validate()),
         ) -> Response:
             df = form.spreadsheet.data
-            duplicate_annotation = df.duplicated(subset=["sample_pool", "well"], keep=False)
-            for idx, _ in df.iterrows():
-                if duplicate_annotation.at[idx]:
-                    form.spreadsheet.add_error(idx, "well", DuplicateCellValue("Duplicate 'Well' in the same 'Sample Pool' is not allowed."))
-                    continue
-
+            mux_annotation.validate_parse(form.spreadsheet, df)
             form.assert_valid()
             
             

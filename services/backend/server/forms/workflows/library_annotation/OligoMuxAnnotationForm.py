@@ -1,28 +1,18 @@
 import pandas as pd
 from fastapi import Depends, Response
 
-from opengsync_db import categories as C, models, SyncSession, queries as Q
+from opengsync_db import categories as C, SyncSession
 
 from ....core import exceptions as exc, dependencies
-from ....utils import parsing, barcodes
 from ....components import inputs
-from ....components.tables import TextColumn, DuplicateCellValue, InvalidCellValue, DropdownColumn, MissingCellValue
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
-from ...common import kit_columns
+from ...common import kit_columns, mux_annotation
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-oligo_mux_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[
-        TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
-        TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
-        kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
-        TextColumn("feature", "Feature", 150, max_length=models.Feature.name.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x)),
-        TextColumn("barcode", "Sequence", 200, max_length=models.Feature.sequence.type.length, clean_up_fnc=barcodes.clean_sequence, validation_fnc=barcodes.check_sequence),
-        TextColumn("pattern", "Pattern", 180, max_length=models.Feature.pattern.type.length, clean_up_fnc=lambda x: x.strip() if pd.notna(x) else None),
-        DropdownColumn("read", "Read", 80, choices=["R2", "R1"]),
-    ])
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.oligo_columns())
 
     @classmethod
     def is_abc_hashed(cls, workflow: LibraryAnnotationWorkflow) -> bool:
@@ -91,82 +81,7 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
             session: SyncSession = Depends(dependencies.db_session)
         ) -> Response:
             df = form.spreadsheet.data
-            # Kits are selected by id, the stored tables keep their identifiers
-            df["kit"] = kit_columns.identifiers_column(df, "kit_id")
-            kit_feature = pd.notna(df["kit"]) & pd.notna(df["feature"])
-            custom_feature = pd.notna(df["barcode"]) & pd.notna(df["pattern"]) & pd.notna(df["read"])
-            # 'Feature' names the oligo in a kit; for custom oligos it is an optional label
-            invalid_feature = pd.notna(df["kit"]) & (pd.notna(df["barcode"]) | pd.notna(df["pattern"]) | pd.notna(df["read"]))
-            
-            kit_identifiers = df["kit"].dropna().unique().tolist()
-            kits: dict[str, tuple[models.FeatureKit, pd.DataFrame]] = dict()
-
-            for identifier in kit_identifiers:
-                kit = session.get_one(Q.feature_kit.select(identifier=identifier))
-                kit_df = session.get_pandas(
-                    Q.pd.feature_kit_features(kit.id),
-                    limit=None,
-                )
-                kits[identifier] = (kit, kit_df)
-
-            duplicate_oligo = (
-                (df.duplicated(subset=["sample_pool", "barcode", "pattern", "read"], keep=False) & custom_feature) |
-                (df.duplicated(subset=["sample_pool", "kit", "feature"], keep=False) & kit_feature)
-            )
-
-            for identifier, (kit, kit_df) in kits.items():
-                view = df[df["kit"].eq(identifier).fillna(False)]
-                kit_df["barcode"] = kit_df["sequence"]
-                mask = kit_df["name"].isin(view["feature"])
-
-                for _, kit_row in kit_df[mask].iterrows():
-                    df.loc[
-                        df["kit"].eq(identifier).fillna(False) & df["feature"].eq(kit_row["name"]).fillna(False),
-                        ["barcode", "pattern", "read"]
-                    ] = kit_row[["barcode", "pattern", "read"]].values
-                    
-            for idx, row in df.iterrows():
-                # Not defined custom nor kit feature
-                if kit_feature.at[idx]:
-                    identifier = row["kit"]
-                    kit, kit_df = kits[identifier]
-                    if pd.notna(row["feature"]):
-                        if row["feature"] not in kit_df["name"].values:
-                            form.spreadsheet.add_error(idx, "feature", InvalidCellValue(f"Feature '{row['feature']}' not found in kit '{identifier}'"))
-                            continue
-                
-                if (not custom_feature.at[idx] and not kit_feature.at[idx]):
-                    form.spreadsheet.add_error(idx, "kit_id", MissingCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' ('Feature' optional) specified."))
-                    form.spreadsheet.add_error(idx, "feature", MissingCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' ('Feature' optional) specified."))
-                    form.spreadsheet.add_error(idx, "barcode", MissingCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' ('Feature' optional) specified."))
-                    form.spreadsheet.add_error(idx, "pattern", MissingCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' ('Feature' optional) specified."))
-                    form.spreadsheet.add_error(idx, "read", MissingCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' ('Feature' optional) specified."))
-
-                # Defined both custom and kit feature
-                elif custom_feature.at[idx] and kit_feature.at[idx]:
-                    form.spreadsheet.add_error(idx, "kit_id", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    form.spreadsheet.add_error(idx, "feature", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    form.spreadsheet.add_error(idx, "barcode", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    form.spreadsheet.add_error(idx, "pattern", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    form.spreadsheet.add_error(idx, "read", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-
-                elif invalid_feature.at[idx]:
-                    if pd.notna(row["kit"]):
-                        form.spreadsheet.add_error(idx, "kit_id", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    if pd.notna(row["barcode"]):
-                        form.spreadsheet.add_error(idx, "barcode", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    if pd.notna(row["pattern"]):
-                        form.spreadsheet.add_error(idx, "pattern", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-                    if pd.notna(row["read"]):
-                        form.spreadsheet.add_error(idx, "read", InvalidCellValue("must have either 'Kit' + 'Feature' or 'Sequence' + 'Pattern' + 'Read' specified, not both."))
-
-                if duplicate_oligo.at[idx]:
-                    form.spreadsheet.add_error(idx, "barcode", DuplicateCellValue("Definitions must be unique for each sample."))
-                    form.spreadsheet.add_error(idx, "pattern", DuplicateCellValue("Definitions must be unique for each sample."))
-                    form.spreadsheet.add_error(idx, "read", DuplicateCellValue("Definitions must be unique for each sample."))
-                    form.spreadsheet.add_error(idx, "kit_id", DuplicateCellValue("Definitions must be unique for each sample."))
-                    form.spreadsheet.add_error(idx, "feature", DuplicateCellValue("Definitions must be unique for each sample."))
-
+            custom_feature, kit_feature = mux_annotation.validate_oligo(form.spreadsheet, df, session)
             form.assert_valid()
             
             df["custom_feature"] = custom_feature
