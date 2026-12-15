@@ -7,7 +7,7 @@ from .FlowCellType import FlowCellType
 @dataclass(eq=False, frozen=True)
 class ExperimentWorkFlowEnum(DBEnum):
     label: str
-    volume_target_ul: float
+    volume_target_ul: float | None  # None: no default total volume
     flow_cell_type: FlowCellType
     combined_lanes: bool
     load_sequencer_workflow_checklist: str | None = None
@@ -15,7 +15,7 @@ class ExperimentWorkFlowEnum(DBEnum):
 
 class ExperimentWorkFlow(ExtendedEnum):
     label: str
-    volume_target_ul: float
+    volume_target_ul: float | None  # None: no default total volume
     flow_cell_type: FlowCellType
     combined_lanes: bool
     load_sequencer_workflow_checklist: str | None
@@ -37,15 +37,15 @@ class ExperimentWorkFlow(ExtendedEnum):
     MISEQ_MICRO_v2 = ExperimentWorkFlowEnum(12, "MiSeq Micro v2", 22, FlowCellType.MISEQ_MICRO_V2, True)
     MISEQ_NANO_v2 = ExperimentWorkFlowEnum(13, "MiSeq Nano v2", 23, FlowCellType.MISEQ_NANO_V2, True)
 
-    NOVASEQ_X_1B = ExperimentWorkFlowEnum(100, "NovaSeq X 1.5B", -1, FlowCellType.NOVASEQ_X_1B_ILLUMINA, True, "novaseq_x.md")
-    NOVASEQ_X_10B = ExperimentWorkFlowEnum(101, "NovaSeq X 10B", -1, FlowCellType.NOVASEQ_X_10B_ILLUMINA, True, "novaseq_x.md")
-    NOVASEQ_X_25B = ExperimentWorkFlowEnum(102, "NovaSeq X 25B", -1, FlowCellType.NOVASEQ_X_25B_ILLUMINA, True, "novaseq_x_25B.md")
-    NOVASEQ_X_5B = ExperimentWorkFlowEnum(106, "NovaSeq X 5B", -1, FlowCellType.NOVASEQ_X_5B_ILLUMINA, True, "novaseq_x.md")
+    NOVASEQ_X_1B = ExperimentWorkFlowEnum(100, "NovaSeq X 1.5B", None, FlowCellType.NOVASEQ_X_1B_ILLUMINA, True, "novaseq_x.md")
+    NOVASEQ_X_10B = ExperimentWorkFlowEnum(101, "NovaSeq X 10B", None, FlowCellType.NOVASEQ_X_10B_ILLUMINA, True, "novaseq_x.md")
+    NOVASEQ_X_25B = ExperimentWorkFlowEnum(102, "NovaSeq X 25B", None, FlowCellType.NOVASEQ_X_25B_ILLUMINA, True, "novaseq_x_25B.md")
+    NOVASEQ_X_5B = ExperimentWorkFlowEnum(106, "NovaSeq X 5B", None, FlowCellType.NOVASEQ_X_5B_ILLUMINA, True, "novaseq_x.md")
 
-    NOVASEQ_X_1B_XP = ExperimentWorkFlowEnum(103, "NovaSeq X 1.5B XP", -1, FlowCellType.NOVASEQ_X_1B_ILLUMINA, False, "novaseq_x.md")
-    NOVASEQ_X_10B_XP = ExperimentWorkFlowEnum(104, "NovaSeq X 10B XP", -1, FlowCellType.NOVASEQ_X_10B_ILLUMINA, False, "novaseq_x.md")
-    NOVASEQ_X_25B_XP = ExperimentWorkFlowEnum(105, "NovaSeq X 25B XP", -1, FlowCellType.NOVASEQ_X_25B_ILLUMINA, False, "novaseq_x_25B.md")
-    NOVASEQ_X_5B_XP = ExperimentWorkFlowEnum(107, "NovaSeq X 5B XP", -1, FlowCellType.NOVASEQ_X_5B_ILLUMINA, False, "novaseq_x.md")
+    NOVASEQ_X_1B_XP = ExperimentWorkFlowEnum(103, "NovaSeq X 1.5B XP", None, FlowCellType.NOVASEQ_X_1B_ILLUMINA, False, "novaseq_x.md")
+    NOVASEQ_X_10B_XP = ExperimentWorkFlowEnum(104, "NovaSeq X 10B XP", None, FlowCellType.NOVASEQ_X_10B_ILLUMINA, False, "novaseq_x.md")
+    NOVASEQ_X_25B_XP = ExperimentWorkFlowEnum(105, "NovaSeq X 25B XP", None, FlowCellType.NOVASEQ_X_25B_ILLUMINA, False, "novaseq_x_25B.md")
+    NOVASEQ_X_5B_XP = ExperimentWorkFlowEnum(107, "NovaSeq X 5B XP", None, FlowCellType.NOVASEQ_X_5B_ILLUMINA, False, "novaseq_x.md")
 
     @property
     def display_name(self) -> str:

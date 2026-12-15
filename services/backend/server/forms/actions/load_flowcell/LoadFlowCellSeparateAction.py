@@ -74,7 +74,7 @@ class LoadFlowCellSeparateAction(HTMXForm):
 
         for idx, row in parsing.safe_iter(lane_table, LaneRowSchema):
             total_volume_ul = row.total_volume_ul if row.total_volume_ul is not None else self.experiment.workflow.volume_target_ul
-            if row.target_molarity is not None and row.lane_molarity is not None:
+            if total_volume_ul is not None and row.target_molarity is not None and row.lane_molarity is not None:
                 library_volume = total_volume_ul * row.target_molarity / row.lane_molarity
                 lane_table.at[idx, "library_volume"] = library_volume
                 lane_table.at[idx, "eb_volume"] = total_volume_ul - library_volume
@@ -83,7 +83,8 @@ class LoadFlowCellSeparateAction(HTMXForm):
                 continue
             entry = self.fields.append_entry()
             entry.lane_id.data = int(row.id)
-            entry.total_volume_ul.data = total_volume_ul
+            if total_volume_ul is not None:
+                entry.total_volume_ul.data = total_volume_ul
             if row.sequencing_qubit_concentration is not None:
                 entry.measured_qubit.data = row.sequencing_qubit_concentration
             if row.target_molarity is not None:

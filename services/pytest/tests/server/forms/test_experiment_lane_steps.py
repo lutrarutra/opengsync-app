@@ -613,6 +613,19 @@ def test_combined_loading_prefills_from_the_lanes(client: TestClient, combined: 
     assert f'value="{SIZE}"' in response.text
 
 
+@pytest.mark.parametrize("workflow", [C.ExperimentWorkFlow.NOVASEQ_X_1B, C.ExperimentWorkFlow.NOVASEQ_X_1B_XP])
+def test_loading_without_workflow_volume_leaves_total_volume_empty(client: TestClient, session: SyncSession, user, insider, insider_token: str, workflow: C.ExperimentWorkFlow):
+    """NovaSeq X workflows have no default total volume: the field starts empty, not at a placeholder."""
+    setup = Setup(session, user, insider, workflow)
+    _qc_lanes(setup)
+
+    response = get(client, setup.path("load-flow-cell"), insider_token)
+
+    assert response.status_code == 200, response.text
+    assert workflow.volume_target_ul is None
+    assert 'value="-1"' not in response.text and 'value="None"' not in response.text
+
+
 def test_combined_loading_loads_every_lane(client: TestClient, combined: Setup, insider_token: str):
     _qc_lanes(combined)
 

@@ -86,8 +86,10 @@ class LoadFlowCellCombinedAction(HTMXForm):
             if row.sequencing_qubit_concentration is not None:
                 form.measured_qubit.data = row.sequencing_qubit_concentration
 
-            if row.target_molarity is not None and row.lane_molarity is not None:
+            if row.target_molarity is not None:
                 form.target_molarity.data = row.target_molarity
+
+            if form.total_volume_ul.data is not None and row.target_molarity is not None and row.lane_molarity is not None:
                 library_volume = form.total_volume_ul.data * row.target_molarity / row.lane_molarity
                 eb_volume = form.total_volume_ul.data - library_volume
             else:

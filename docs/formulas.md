@@ -122,7 +122,7 @@ library volume [µL] = total volume × target molarity / lane original molarity
 EB volume [µL]      = total volume − library volume
 ```
 
-The total volume defaults to the workflow's `volume_target_ul`. The backend saves `library_volume_ul`, together with the target molarity, total volume, PhiX % and the sequencing concentration. The experiment becomes LOADED when every lane is loaded. With combined lanes, that means a library volume could be computed for every lane. With separate lanes, every lane also needs QC values, the sequencing concentration and PhiX.
+The total volume defaults to the workflow's `volume_target_ul`; NovaSeq X workflows have none, so the field starts empty. The backend saves `library_volume_ul`, together with the target molarity, total volume, PhiX % and the sequencing concentration. The experiment becomes LOADED when every lane is loaded. With combined lanes, that means a library volume could be computed for every lane. With separate lanes, every lane also needs QC values, the sequencing concentration and PhiX.
 
 The concentration measured after dilution is shown as *sequencing molarity*, as a check against the target.
 
