@@ -32,7 +32,7 @@ class PoolTable(Table):
         Col("id", "ID", sort=True, search=Exact(P.id, prefixes=("P",)), hideable=False, size=1),
         Col("name", "Name", sort=True, search=Text(P.name, compact=True), hideable=False, size=4),
         Col("lanes", "Lanes", size=2.5),
-        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=P.libraries)),
+        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=P.libraries, short=True)),
         Col("status", "Status", sort=True, filter=Enum(C.PoolStatus), size=3),
         Col("type", "Type", sort=True, filter=Enum(C.PoolType), size=2),
         Col(

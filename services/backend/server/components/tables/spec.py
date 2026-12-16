@@ -85,13 +85,18 @@ class Enum:
     via: Path = ()
     choices: list | None = None     # members to offer, ``None`` (not set) allowed; defaults to all members
     nullable: bool = False          # offer "Not set"
+    short: bool = False             # chips show each member's ``abbreviation`` (as the cells do); the list keeps full labels
 
-    def __init__(self, enum: Any, column: Any = None, via=None, choices: list | None = None, nullable: bool = False):
+    def __init__(
+        self, enum: Any, column: Any = None, via=None, choices: list | None = None, nullable: bool = False,
+        short: bool = False,
+    ):
         self.enum = enum
         self.column = column
         self.via = as_path(via)
         self.choices = choices
         self.nullable = nullable
+        self.short = short
 
     def options(self) -> list:
         members = list(self.choices) if self.choices is not None else list(self.enum.as_list())

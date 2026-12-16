@@ -305,6 +305,16 @@ class Table:
             return f"{icon} {value.label}"
         return getattr(value, "display_name", None) or value.label
 
+    def chip_label(self, col: Col, value: Any) -> str:
+        """A value's badge in its filter chip: the abbreviation for ``Enum(..., short=True)`` (after its icon,
+        if it has one), else its label."""
+        short = getattr(value, "abbreviation", None) if isinstance(col.filter, Enum) and col.filter.short else None
+        if not short:
+            return self.value_label(col, value)
+        if icon := getattr(value, "icon", None):
+            return f"{icon} {short}"
+        return short
+
     @property
     def chips(self) -> list[dict[str, Any]]:
         chips = []
@@ -312,7 +322,7 @@ class Table:
             if values := self._filter_values.get(col.key):
                 chips.append({
                     "key": col.key, "title": col.title,
-                    "labels": [self.value_label(col, v) for v in values],
+                    "values": [{"label": self.chip_label(col, v), "full": self.value_label(col, v)} for v in values],
                 })
         return chips
 

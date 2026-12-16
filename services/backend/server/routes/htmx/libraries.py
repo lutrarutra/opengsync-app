@@ -46,7 +46,7 @@ class LibraryTable(Table):
             search=Text(models.Pool.name, via=L.pool),
             filter=Entity(models.Pool, via=L.pool, option=query_options.pool_option, search=(models.Pool.name,)),
         ),
-        Col("type", "Type", sort=True, filter=Enum(C.LibraryType), size=3),
+        Col("type", "Type", sort=True, filter=Enum(C.LibraryType, short=True), size=3),
         Col("status", "Status", sort=True, filter=Enum(C.LibraryStatus), size=3),
         Col(
             "seq_request", "Request", size=4,

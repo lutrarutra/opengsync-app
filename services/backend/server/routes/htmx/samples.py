@@ -62,7 +62,7 @@ class SampleTable(Table):
             filter=Entity(models.User, via=S.owner, option=query_options.user_option, search=(_FULL_NAME, models.User.email)),
         ),
         Col("num_libraries", "# Libraries", sort=True, size=1),
-        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=_LIBRARY_PATH)),
+        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=_LIBRARY_PATH, short=True)),
         Col("qubit_concentration", "Qubit Conc.", sort=True, size=2),
         Col("avg_fragment_size", "Avg. Fragment Size", sort=True, size=2),
         Field(

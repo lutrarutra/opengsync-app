@@ -42,7 +42,7 @@ class ProjectTable(Table):
         Col("title", "Title", sort=True, search=Text(PR.title, compact=True), hideable=False, size=6),
         Col(
             "library_types", "Library Types", size=3.5,
-            filter=Enum(C.LibraryType, column=models.Library.type, via=(PR.samples, models.Sample.library_links, models.links.SampleLibraryLink.library)),
+            filter=Enum(C.LibraryType, column=models.Library.type, via=(PR.samples, models.Sample.library_links, models.links.SampleLibraryLink.library), short=True),
         ),
         Col("status", "Status", sort=True, filter=Enum(C.ProjectStatus), size=3),
         Col(

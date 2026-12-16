@@ -716,20 +716,36 @@ table.barcode-clashes-table tbody td.index-cell {
 
 .otable-chip {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    height: 28px;
-    padding: 0 2px 0 10px;
+    min-height: 28px;
+    padding: 1px 2px 1px 10px;
     border-radius: 14px;
     background: var(--otable-tint);
     border: 1px solid color-mix(in srgb, var(--color-cemm-blue) 30%, white);
     font-size: 13px;
     color: #0f3c49;
+    max-width: 100%;
+    white-space: nowrap;
 
     .otable-chip-field { color: #3a5a64; }
-    .otable-chip-value { font-weight: 500; }
+    /* one badge per selected value, never cut; a narrow table wraps them inside the chip */
+    .otable-chip-values { display: contents; }
+    .otable-chip-value {
+        height: 20px;
+        line-height: 18px;
+        padding: 0 7px;
+        border-radius: 10px;
+        background: white;
+        border: 1px solid color-mix(in srgb, var(--color-cemm-blue) 25%, white);
+        font-size: 12px;
+        font-weight: 500;
+    }
+    .otable-chip-more { color: #3a5a64; }
 
     .otable-chip-x {
+        flex-shrink: 0;
         width: 24px;
         height: 24px;
         border: 0;

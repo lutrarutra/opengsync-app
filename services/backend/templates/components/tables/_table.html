@@ -130,9 +130,14 @@
     {% if chips or table.has_query or table.fuzzy %}
     <div class="otable-chips">
         {% for chip in chips %}
-        <span class="otable-chip">
+        {#- a badge per value: the first three, the rest as "+N more"; the full list on hover -#}
+        {% set shown = chip["values"][:3] %}
+        <span class="otable-chip" title="{{ chip.title }} is {{ chip['values'] | map(attribute='full') | join(', ') }}">
             <span class="otable-chip-field">{{ chip.title }} is</span>
-            <span class="otable-chip-value">{{ chip.labels | join(", ") }}</span>
+            <span class="otable-chip-values">
+                {% for v in shown %}<span class="otable-chip-value" {% if v.label != v.full %}title="{{ v.full }}"{% endif %}>{{ v.label }}</span>{% endfor %}
+            </span>
+            {% if chip["values"] | length > shown | length %}<span class="otable-chip-more">+{{ chip["values"] | length - shown | length }} more</span>{% endif %}
             <button type="button" class="otable-chip-x" data-clear-filter="{{ chip.key }}" aria-label="Remove {{ chip.title }} filter"><i class="bi bi-x" aria-hidden="true"></i></button>
         </span>
         {% endfor %}

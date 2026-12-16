@@ -52,7 +52,7 @@ class LabPrepTable(Table):
             search=Text(_FULL_NAME, models.User.email, via=LP.creator, weight=0.9),
             filter=Entity(models.User, via=LP.creator, option=query_options.user_option, search=(_FULL_NAME, models.User.email)),
         ),
-        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=LP.libraries)),
+        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=LP.libraries, short=True)),
     ]
     variants = {
         "default": Variant(

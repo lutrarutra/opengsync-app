@@ -51,9 +51,9 @@ class SeqRequestTable(Table):
             "name", "Name", sort=True, hideable=False, size=6,
             search=Text(R.name, Q.search.seq_request_identifier(R.id), compact=True),
         ),
-        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=R.libraries)),
+        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=R.libraries, short=True)),
         Col("status", "Status", sort=True, filter=Enum(C.SeqRequestStatus), size=3),
-        Col("submission_type", "Submission", sort=True, filter=Enum(C.SubmissionType), size=2),
+        Col("submission_type", "Submission", sort=True, filter=Enum(C.SubmissionType, short=True), size=2),
         Col(
             "group", "Group", size=3,
             sort=related(R.group, models.Group.name),

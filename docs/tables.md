@@ -18,7 +18,7 @@ Every table has the same parts:
 
 - **Search box**: one box for the whole table. The *All fields* dropdown in front of it restricts the search to one field.
 - **Filter**: a panel with one tab per filterable field. Ticked values apply when the panel closes (or with *Apply*). The funnel in a column header opens the panel on that column's tab. Entity filters (owner, request, …) have a search box and load more options as you scroll.
-- **Chips**: a row under the toolbar (only while something is active) shows each filter as a chip (`Status is 🧪 Pooled, ✅ Sequenced`). The × removes it, *Clear all* removes the search and every filter.
+- **Chips**: a row under the toolbar (only while something is active) shows each filter as a chip with one badge per value (`Status is [🧪 Pooled] [✅ Sequenced]`): at most 3 badges, then `+N more`; hovering lists them all. The × removes it, *Clear all* removes the search and every filter.
 - **Buttons** for the table (e.g. *Add Assignee*, *Properties*) sit at the end of its toolbar; tables in tabs have no separate heading, the tab names them.
 - **Headers**: click to sort ascending, again for descending, a third time to go back to the default order.
 - **Column widths** come from the table's definition, not from the rows, so they stay the same on every page; long values end in "…" and show in full on hover. On narrow screens the table scrolls sideways.
@@ -151,7 +151,7 @@ def render_library_table(seq_request_id: int | None = None, state: TableState = 
 | `Field(key, title, search=…, filter=…)` | searchable/filterable but never shown (e.g. `group`) |
 | `Text(*columns, via=path, compact=False, weight=1.0)` | text search; `via` is a relationship path from the table's model |
 | `Exact(column, prefixes=("P",))` | id search |
-| `Enum(enum, column=None, via=(), choices=None, nullable=False)` | value filter |
+| `Enum(enum, column=None, via=(), choices=None, nullable=False, short=False)` | value filter. `short=True`: the chip shows each value's `abbreviation` (use it where the cells show the abbreviation too, e.g. library types); the filter list and the hover keep the full label |
 | `Entity(model, via, option, search=(), from_rows=False)` | entity filter; `option` is a `query_options.*_option` function. `from_rows=True`: offer and accept exactly the objects that occur in the visible rows instead of `visibility.py`'s rule (assignees) |
 | `Variant(columns, row_template, dom_id=None, actions=False, url_state=True, fields=None, toolbar=None, prelude=None)` | one way to show the table, usually per page context. `toolbar`: a template with buttons at the end of the toolbar; `prelude`: a template shown above the card (e.g. the flow cell capacity of an experiment's pools) |
 | `table.use(variant, **params)` | picks a variant: plain values become context query parameters kept on every request, objects become template context |

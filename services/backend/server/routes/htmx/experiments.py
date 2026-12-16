@@ -37,7 +37,7 @@ class ExperimentTable(Table):
         Col("status", "Status", sort=True, filter=Enum(C.ExperimentStatus), size=3),
         Col("pools", "Pools", size=4),
         Col("num_seq_requests", "# Requests", sort=True, size=1),
-        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=E.libraries)),
+        Col("library_types", "Library Types", size=3.5, filter=Enum(C.LibraryType, column=models.Library.type, via=E.libraries, short=True)),
         Col(
             "operator", "Operator", size=2, display=False, hideable=False,
             sort=related(E.operator, _FULL_NAME),
