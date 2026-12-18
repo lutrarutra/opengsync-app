@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 PAGE_LIMIT_DEFAULT = 10
 PAGE_LIMIT_MIN = 1
 PAGE_LIMIT_MAX = 100
+BROWSE_LIMIT_MAX = 50
 MAX_QUERY_LENGTH = 256
 
 
@@ -86,7 +87,8 @@ def parse(table: "type[Table]", params: QueryParams) -> TableState:
     state.page = max(1, _int(params.get("page"), 1))
 
     if params.get("browse") is not None:
-        state.limit = PAGE_LIMIT_DEFAULT
+        # the selection tables of workflows: as many rows as fit in the form (table.js), at least the default
+        state.limit = min(BROWSE_LIMIT_MAX, max(PAGE_LIMIT_DEFAULT, _int(params.get("limit"), PAGE_LIMIT_DEFAULT)))
     else:
         state.limit = min(PAGE_LIMIT_MAX, max(PAGE_LIMIT_MIN, _int(params.get("limit"), PAGE_LIMIT_DEFAULT)))
 

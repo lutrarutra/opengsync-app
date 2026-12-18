@@ -77,7 +77,18 @@ def test_state_page_limit_and_filters_are_lenient():
 
     assert table_state.parse(LibraryTable, QueryParams("page=abc&limit=0")).page == 1
     assert table_state.parse(LibraryTable, QueryParams("limit=0")).limit == table_state.PAGE_LIMIT_MIN
-    assert table_state.parse(LibraryTable, QueryParams("browse=x&limit=50")).limit == table_state.PAGE_LIMIT_DEFAULT
+
+
+def test_state_browse_limit_fits_the_form_within_bounds():
+    """Selection tables ask for the rows that fit (table.js); never fewer than the default 10 or more than 50."""
+    def limit(query: str) -> int:
+        return table_state.parse(LibraryTable, QueryParams(query)).limit
+
+    assert limit("browse=x") == table_state.PAGE_LIMIT_DEFAULT == 10
+    assert limit("browse=x&limit=17") == 17
+    assert limit("browse=x&limit=3") == 10
+    assert limit("browse=x&limit=100") == table_state.BROWSE_LIMIT_MAX == 50
+    assert limit("browse=x&limit=abc") == 10
 
 
 def test_state_options_only_for_entity_filters():

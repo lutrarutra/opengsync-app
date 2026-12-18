@@ -85,7 +85,7 @@ Each table writes its state into the address bar under its own prefix, so a relo
 - The address bar is updated in place (`history.replaceState`): searching, sorting and paging don't add *Back* steps.
 - Rows per page are not part of the link (they depend on the screen), nor are hidden columns.
 - Unknown fields, bad values and pages past the end are ignored or clamped, so old or hand-edited links always open.
-- Tables inside forms (the *browse* tables of workflows) don't write the address bar.
+- Tables inside forms (the *browse* tables of workflows) don't write the address bar. They show as many rows as fit in the box that scrolls them (a modal's tab pane), 10 to 50, with no rows-per-page control.
 
 Table keys: `lib` libraries, `smp` samples, `pool` pools, `req` requests, `prj` projects, `exp` experiments, `prep` lab preps, `user` users, `asg` assignees, `grp` groups, `aff` affiliations, `tok` API tokens, `share` share tokens, `kit` kits, `ikit` index kits, `fkit` feature kits, `feat` features, `adapt` adapters, `prot` protocols, `seqr` sequencers, `run` sequencing runs, `lane` lanes, `dil` dilutions, `file` files, and on the admin pages `ashare` share links and `aaff_<kind>` affiliation values.
 

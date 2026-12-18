@@ -9,6 +9,7 @@
 
 const OTABLE_ROW_HEIGHT = 38; // fixed in table.css
 const OTABLE_CHROME_HEIGHT = 190; // toolbar, header row, pager and a margin below
+const OTABLE_BROWSE_CHROME_HEIGHT = 160; // the same without the rows-per-page control, inside a form
 const OTABLE_PAGE_LIMIT_MIN = 10;
 const OTABLE_PAGE_LIMIT_MAX = 50;
 const OTABLE_SEARCH_DELAY = 300;
@@ -78,6 +79,30 @@ function otableCalcPageLimit(el) {
     return Math.max(OTABLE_PAGE_LIMIT_MIN, Math.min(OTABLE_PAGE_LIMIT_MAX, rows || OTABLE_PAGE_LIMIT_MIN));
 }
 
+/** The nearest ancestor that scrolls its content vertically (a modal's tab pane or body), or null. */
+function otableScrollParent(el) {
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+        const overflow = window.getComputedStyle(node).overflowY;
+        if (overflow === "auto" || overflow === "scroll") return node;
+    }
+    return null;
+}
+
+/**
+ * Rows of a browse table (a workflow's selection table) that fit below it in the box that scrolls it, e.g. the
+ * modal's tab pane, measured from the top of that box's content so its scroll position doesn't matter. Outside
+ * such a box, as for page tables. Not kept per table key: the same table is browsed in modals of other sizes.
+ */
+function otableCalcBrowseLimit(el) {
+    // not laid out (a modal or tab not shown yet): nothing to measure
+    if (!(el instanceof Element) || el.getClientRects().length === 0) return OTABLE_PAGE_LIMIT_MIN;
+    const parent = otableScrollParent(el);
+    if (!parent) return otableCalcPageLimit(el);
+    const top = el.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop;
+    const rows = Math.floor((parent.clientHeight - top - OTABLE_BROWSE_CHROME_HEIGHT) / OTABLE_ROW_HEIGHT);
+    return Math.max(OTABLE_PAGE_LIMIT_MIN, Math.min(OTABLE_PAGE_LIMIT_MAX, rows || OTABLE_PAGE_LIMIT_MIN));
+}
+
 // The automatic page size of each table, decided on its first load and kept for every later page, sort and
 // search (re-measuring could tip a row either way); a window resize decides again.
 const otableAutoLimits = new Map();
@@ -98,7 +123,16 @@ document.body.addEventListener("htmx:configRequest", (evt) => {
     const elt = evt.detail.elt;
     if (!(elt instanceof Element)) return;
     const params = evt.detail.parameters;
-    if (params.browse !== undefined || /[?&]browse=/.test(evt.detail.path || "")) return;
+    if (params.browse !== undefined || /[?&]browse=/.test(evt.detail.path || "")) {
+        // a browse table's first load (its loader, e.g. in table-select.html) or its own form: as many rows as
+        // fit in the space it has; no address bar state and no rows-per-page setting
+        if (elt.classList.contains("otable-form")) {
+            params.limit = otableCalcBrowseLimit(elt.closest(".otable"));
+        } else if (elt.dataset.browseLoader !== undefined) {
+            params.limit = otableCalcBrowseLimit(elt);
+        }
+        return;
+    }
 
     // first load of a table: <div data-table-loader="lib" hx-get=…> (macro table_loader)
     const loaderKey = elt.dataset.tableLoader;

@@ -24,7 +24,7 @@
         <p>{{ error }}</p>
         {% endfor %}
     </div>
-    <div hx-get="{{ field.table_url }}" hx-trigger="load" hx-swap="outerHTML">
+    <div hx-get="{{ field.table_url }}" hx-trigger="load" hx-swap="outerHTML" data-browse-loader>
         {{ spinner() }}
     </div>
 </div>
