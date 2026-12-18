@@ -1,11 +1,13 @@
 from fastapi import Depends, Response
 import pandas as pd
-from opengsync_db import categories as C, SyncSession, queries as Q
+from sqlalchemy import orm
+from opengsync_db import categories as C, SyncSession, models, queries as Q
 
 from ....core import dependencies, exceptions as exc
 from ....components import inputs
+from ....utils import prep_table as prep_table_utils
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
-from .BAReportWorkflow import BAReportWorkflowStep, BAReportWorkflow
+from .BAReportWorkflow import BAReportWorkflowStep, BAReportWorkflow, PREP_TABLE_LIBRARY_ORDER
 from .BAReportForm import BAReportForm
 
 class SelectSamplesForm(BAReportWorkflowStep):
@@ -111,6 +113,7 @@ class SelectSamplesForm(BAReportWorkflowStep):
                 "avg_fragment_size": [],
             }
 
+            # Each type by id: the selection fields sort the selected ids
             for sample in form.selected_sample_ids.get_selected_samples(session):
                 sample_data["id"].append(sample.id)
                 sample_data["name"].append(sample.name)
@@ -142,6 +145,17 @@ class SelectSamplesForm(BAReportWorkflowStep):
             if sample_table["name"].duplicated().any():
                 form.add_general_error("Duplicate sample names selected.")
                 raise exc.FormValidationException(form)
+
+            # The size steps warn when the lab prep's prep table lists the libraries in another order
+            prep_table_library_order: list[int] = []
+            if form.workflow.lab_prep_id is not None and (sample_table["type"] == "library").any():
+                lab_prep = session.get_one(
+                    Q.lab_prep.select(id=form.workflow.lab_prep_id),
+                    options=[orm.selectinload(models.LabPrep.prep_file)],
+                )
+                if (prep_table := prep_table_utils.read_prep_table(lab_prep)) is not None:
+                    prep_table_library_order = prep_table_utils.library_order(prep_table)
+            form.workflow.metadata[PREP_TABLE_LIBRARY_ORDER] = prep_table_library_order
 
             form.workflow.tables["sample_table"] = sample_table
             return form.workflow.get_next_step(form, BAReportForm).make_response()

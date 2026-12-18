@@ -5,10 +5,15 @@ from fastapi import Query, Depends, APIRouter
 from opengsync_db import models
 
 from ....core import dependencies, exceptions as exc, redis, responses
+from ....utils import prep_table as prep_table_utils
 from ..HTMXWorkflow import HTMXWorkflow, WorkflowFunc
 from ..HTMXWorkflowStep import HTMXWorkflowStep
 from ...HTMXForm import RouteFunc, FormFunc
 from .. import ba_report as wf
+
+# Step metadata: library ids in the order of the lab prep's prep table (empty outside a lab prep or without one)
+PREP_TABLE_LIBRARY_ORDER = "prep_table_library_order"
+
 
 class BAReportWorkflowStep(HTMXWorkflowStep):
     workflow: "BAReportWorkflow"
@@ -21,6 +26,17 @@ class BAReportWorkflowStep(HTMXWorkflowStep):
     def __init__(self, workflow: "BAReportWorkflow") -> None:
         super().__init__(workflow=workflow)
         self.post_url = responses.url_for(f"{self.workflow.__class__.__name__}.{self.__class__.__name__}.Submit").include_query_params(uuid=self.workflow.uuid, **self.workflow._query_params)
+
+    def prep_table_order_differs(self) -> bool:
+        """Whether the prep table lists the selected libraries in another order than the size steps,
+        which have them by library id. Sizes are matched to libraries by position (the BA file) or
+        typed row by row, so copying them in prep table order would give them to the wrong library."""
+        prep_order: list[int] = self.workflow.metadata.get(PREP_TABLE_LIBRARY_ORDER) or []
+        if not prep_order:
+            return False
+        sample_table = self.workflow.tables["sample_table"]
+        library_ids = sorted(int(i) for i in sample_table.loc[sample_table["type"] == "library", "id"])
+        return prep_table_utils.order_differs(prep_order, library_ids)
 
     @classmethod
     def Init(cls: type[Self]) -> FormFunc:

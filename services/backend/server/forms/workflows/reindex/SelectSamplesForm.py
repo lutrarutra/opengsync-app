@@ -1,17 +1,14 @@
-import os
-
 from fastapi import Depends, Response
-from loguru import logger
 from sqlalchemy import orm
 import pandas as pd
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from ....core import dependencies, config
+from ....core import dependencies
 from ....components import inputs
 from ....utils import prep_table as prep_table_utils
 from ...HTMXForm import RouteFunc, htmx_route
-from .ReindexWorkflow import ReindexWorkflowStep, ReindexWorkflow
+from .ReindexWorkflow import ReindexWorkflowStep, ReindexWorkflow, PREP_TABLE_LIBRARY_ORDER
 
 
 def _append_barcode_row(
@@ -42,20 +39,10 @@ def _append_barcode_row(
 PREP_TABLE_BARCODE_COLUMNS = prep_table_utils.BARCODE_COLUMNS
 
 
-def _fill_from_prep_table(df: pd.DataFrame, lab_prep: models.LabPrep) -> pd.DataFrame:
+def _fill_from_prep_table(df: pd.DataFrame, prep_table: pd.DataFrame) -> pd.DataFrame:
     """Fill well, kit and name of libraries without a stored barcode from the lab prep's
     uploaded prep table, as legacy ``CommonBarcodeInputForm`` did for reindex, one row per index.
     Sequences typed into the prep table (no kit) are carried over too."""
-    if lab_prep.prep_file is None:
-        return df
-    path = os.path.join(config.settings.app_config.media_folder, lab_prep.prep_file.path)
-    if not os.path.exists(path):
-        logger.warning(f"Lab prep file not found at {path}")
-        return df
-
-    prep_table = pd.read_excel(path, "prep_table")
-    prep_table = prep_table.dropna(subset=["library_id", "library_name"])
-    prep_table["library_id"] = prep_table["library_id"].astype(pd.Int64Dtype())
     prep_rows = prep_table.drop_duplicates(subset="library_id", keep="first").set_index("library_id")
 
     unindexed = df["sequence_i7"].isna() & (df["library_type"] != C.LibraryType.TENX_SC_ATAC)
@@ -127,7 +114,7 @@ class SelectSamplesForm(ReindexWorkflowStep):
                 "library_type": [],
             }
 
-            for library in form.selected_library_ids.get_selected_libraries(
+            libraries = form.selected_library_ids.get_selected_libraries(
                 session,
                 seq_request_id=form.workflow.seq_request_id,
                 lab_prep_id=form.workflow.lab_prep_id,
@@ -136,7 +123,9 @@ class SelectSamplesForm(ReindexWorkflowStep):
                     orm.selectinload(models.Library.indices).selectinload(models.LibraryIndex.index_kit_i7),
                     orm.selectinload(models.Library.indices).selectinload(models.LibraryIndex.index_kit_i5),
                 ],
-            ):
+            )
+            # By library id: the selection field sorts the selected ids
+            for library in libraries:
                 library_table_data["library_id"].append(library.id)
                 library_table_data["library_name"].append(library.name)
                 library_table_data["library_type"].append(library.type)
@@ -147,12 +136,17 @@ class SelectSamplesForm(ReindexWorkflowStep):
                     _append_barcode_row(barcode_table_data, library)
 
             df = pd.DataFrame(barcode_table_data).astype({col: object for col in PREP_TABLE_BARCODE_COLUMNS})
+            prep_table_library_order: list[int] = []
             if form.workflow.lab_prep_id is not None:
                 lab_prep = session.get_one(
                     Q.lab_prep.select(id=form.workflow.lab_prep_id),
                     options=[orm.selectinload(models.LabPrep.prep_file)],
                 )
-                df = _fill_from_prep_table(df, lab_prep)
+                if (prep_table := prep_table_utils.read_prep_table(lab_prep)) is not None:
+                    df = _fill_from_prep_table(df, prep_table)
+                    prep_table_library_order = prep_table_utils.library_order(prep_table)
+            # The barcode steps warn when the prep table lists the libraries in another order
+            form.workflow.metadata[PREP_TABLE_LIBRARY_ORDER] = prep_table_library_order
             form.workflow.bind_context()
             form.workflow.tables["library_table"] = pd.DataFrame(library_table_data)
             form.workflow.tables["barcode_table"] = df[df["library_type"] != C.LibraryType.TENX_SC_ATAC].copy()

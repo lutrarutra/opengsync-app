@@ -343,3 +343,11 @@ def test_insider_can_choose_merged_pool_status(client: TestClient, session: Sync
     assert_htmx_redirect(response, "/pools/")
     [merged] = _pools_named(session, "Merged Pool")
     assert merged.status == C.PoolStatus.STORED
+
+
+def test_selection_is_listed_by_id(client: TestClient, setup: Setup, user_token: str):
+    """Pools are by id, not in selection order."""
+    response = _select(client, user_token, setup.params(), [setup.b, setup.a])
+
+    assert response.status_code == 200, response.text
+    assert response.text.index(setup.a.name) < response.text.index(setup.b.name)

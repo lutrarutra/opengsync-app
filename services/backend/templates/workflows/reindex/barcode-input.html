@@ -32,7 +32,14 @@
         </ul>
         <div class="tab-content">
             <div class="tab-pane fade show active" id="spreadsheet-tab" role="tabpanel" tabindex="0">
-                {{ 
+                {% if prep_order_warning is defined and prep_order_warning %}
+                <div class="alert alert-warning py-2 mb-2" id="prep-order-warning">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    The prep table lists these libraries in a different order. Rows here are sorted by library ID:
+                    check the order before pasting barcodes from the prep table.
+                </div>
+                {% endif %}
+                {{
                     form.spreadsheet.render(submit_btn_id="submit-spreadsheet-btn", target_element_id="reindex-form-container")
                 }}
             </div>

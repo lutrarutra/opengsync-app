@@ -259,3 +259,16 @@ def test_only_selected_objects_are_updated(client: TestClient, session: SyncSess
     assert response.status_code == 400
     assert _reload(session, models.Sample, other.id).qubit_concentration is None
     assert _reload(session, models.Sample, objs.sample.id).qubit_concentration is None
+
+
+def test_selection_is_listed_by_id(client: TestClient, session: SyncSession, objs: Objects, user, insider_token: str):
+    """Concentrations are typed row by row from the Qubit readout: rows are by id, not in selection order."""
+    second = create_library(session, user, create_seq_request(session, user))
+    second.status = C.LibraryStatus.PREPARING
+    session.save(second, flush=True)
+    session.commit()
+
+    response = _select(client, objs, insider_token, libraries=[second, objs.library])
+
+    assert response.status_code == 200, response.text
+    assert response.text.index(objs.library.name) < response.text.index(second.name)

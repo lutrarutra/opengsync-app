@@ -5,10 +5,14 @@ from fastapi import Query, Depends, APIRouter
 from opengsync_db import models, queries as Q, SyncSession, categories as C
 
 from ....core import dependencies, exceptions as exc, redis, responses
+from ....utils import prep_table as prep_table_utils
 from ..HTMXWorkflow import HTMXWorkflow, WorkflowFunc
 from ..HTMXWorkflowStep import HTMXWorkflowStep
 from ...HTMXForm import RouteFunc, FormFunc
 from .. import reindex as wf
+
+# Step metadata: library ids in the order of the lab prep's prep table (empty outside a lab prep or without one)
+PREP_TABLE_LIBRARY_ORDER = "prep_table_library_order"
 
 
 class ReindexWorkflowStep(HTMXWorkflowStep):
@@ -17,6 +21,17 @@ class ReindexWorkflowStep(HTMXWorkflowStep):
     def __init__(self, workflow: "ReindexWorkflow") -> None:
         super().__init__(workflow=workflow)
         self.post_url = responses.url_for(f"{self.workflow.__class__.__name__}.{self.__class__.__name__}.Submit").include_query_params(uuid=self.workflow.uuid, **self.workflow._query_params)
+
+    def prep_table_order_differs(self, *, atac: bool) -> bool:
+        """Whether the prep table lists this step's libraries (ATAC or not) in another order than
+        its spreadsheet, which has them by library id."""
+        prep_order: list[int] = self.workflow.metadata.get(PREP_TABLE_LIBRARY_ORDER) or []
+        if not prep_order:
+            return False
+        library_table = self.workflow.tables["library_table"]
+        is_atac = library_table["library_type"] == C.LibraryType.TENX_SC_ATAC
+        library_ids = sorted(int(library_id) for library_id in library_table.loc[is_atac if atac else ~is_atac, "library_id"])
+        return prep_table_utils.order_differs(prep_order, library_ids)
 
     @classmethod
     def Init(cls: type[Self]) -> FormFunc:

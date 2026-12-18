@@ -27,6 +27,13 @@
             </div>
             <div class="tab-pane fade{% if form.active_tab == 'manual' %} show active{% endif %}" id="form-tab-manual" role="tabpanel" tabindex="1">
                 {{ form.pdf.render() }}
+                {% if prep_order_warning is defined and prep_order_warning %}
+                <div class="alert alert-warning py-2 mb-2" id="prep-order-warning">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    The prep table lists these libraries in a different order. Rows here are sorted by library ID:
+                    check that each size goes to the right library.
+                </div>
+                {% endif %}
                 <table class="table">
                     <thead>
                         <tr>

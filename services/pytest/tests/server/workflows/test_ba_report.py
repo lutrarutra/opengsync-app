@@ -16,13 +16,15 @@ import uuid
 from html import unescape
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
 
 from opengsync_db import SyncSession, models, queries as Q, categories as C
 
-from server.core import config
+from server.core import config, redis
+from server.forms.workflows.ba_report.BAReportWorkflow import BAReportWorkflow
 
 from ...db.create_units import (
     create_experiment, create_lab_prep, create_library, create_pool, create_project, create_sample, create_seq_request,
@@ -576,3 +578,101 @@ def test_back_is_insider_only(client: TestClient, objs: Objects, insider_token: 
 
     assert get(client, _url(client, f"{step}.Previous"), user_token, params=objs.params).status_code == 403
 
+
+
+# ── Row order ──────────────────────────────────────────────────────────
+# Each type is listed by id, whatever order it was selected in. Sizes are typed row by row or
+# matched to the BA file's samples by position, so from a lab prep the size steps warn when the
+# prep table lists the libraries in another order.
+
+ORDER_WARNING = 'id="prep-order-warning"'
+
+
+def _libraries_in_prep(session: SyncSession, user, insider, media_folder: Path, prep_order: str | None):
+    """A lab prep with two PREPARING libraries (first has the lower id) and, unless ``prep_order``
+    is None, a prep file listing them in that order ("same" or "reversed")."""
+    lab_prep = create_lab_prep(session, insider)
+    seq_request = create_seq_request(session, user)
+    libraries = []
+    for _ in range(2):
+        library = create_library(session, user, seq_request)
+        library.status = C.LibraryStatus.PREPARING
+        library.lab_prep_id = lab_prep.id
+        libraries.append(session.save(library, flush=True))
+    if prep_order is not None:
+        listed = libraries if prep_order == "same" else libraries[::-1]
+        media_file = session.save(Q.media_file.create(
+            name="prep", type=C.MediaFileType.LIBRARY_PREP_FILE, extension=".xlsx",
+            uploader_id=insider.id, size_bytes=1, uuid=str(uuid.uuid4()), lab_prep_id=lab_prep.id,
+        ), flush=True)
+        path = media_folder / media_file.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame([{"library_id": lib.id, "library_name": lib.name} for lib in listed]).to_excel(path, sheet_name="prep_table", index=False)
+    session.commit()
+    return lab_prep, libraries[0], libraries[1]
+
+
+def _sample_table_ids(client: TestClient, objs: Objects, obj_type: str) -> list[int]:
+    workflow = BAReportWorkflow(
+        step=None, experiment_id=None, lab_prep_id=None, entity=None,  # type: ignore[arg-type]  # resume at the last step
+        r=redis.RedisClient(pool=client.app.state.redis_pool), uuid=objs.params["uuid"],  # type: ignore[attr-defined]
+    )
+    table = workflow.tables["sample_table"]
+    return [int(i) for i in table.loc[table["type"] == obj_type, "id"]]
+
+
+def test_each_type_is_listed_by_id(
+    client: TestClient, session: SyncSession, objs: Objects, user, insider, insider_token: str, media_folder: Path,
+):
+    _, first, second = _libraries_in_prep(session, user, insider, media_folder, prep_order=None)
+    other_sample = create_sample(session, user, create_project(session, user))
+    other_sample.status = C.SampleStatus.STORED
+    session.save(other_sample, flush=True)
+    session.commit()
+
+    response = _select(client, objs, insider_token, libraries=[second, first], samples=[other_sample, objs.sample])
+
+    assert response.status_code == 200, response.text
+    assert _sample_table_ids(client, objs, "library") == [first.id, second.id]
+    assert _sample_table_ids(client, objs, "sample") == [objs.sample.id, other_sample.id]
+
+
+@pytest.mark.parametrize("prep_order, warns", [("reversed", True), ("same", False), (None, False)])
+def test_manual_step_warns_when_prep_table_order_differs(
+    client: TestClient, session: SyncSession, objs: Objects, user, insider, insider_token: str, media_folder: Path,
+    prep_order: str | None, warns: bool,
+):
+    lab_prep, first, second = _libraries_in_prep(session, user, insider, media_folder, prep_order)
+    objs.params["lab_prep_id"] = lab_prep.id
+
+    response = _select(client, objs, insider_token, libraries=[second, first])
+
+    assert response.status_code == 200, response.text
+    assert (ORDER_WARNING in response.text) is warns
+
+
+def test_no_warning_outside_a_lab_prep(
+    client: TestClient, session: SyncSession, objs: Objects, user, insider, insider_token: str, media_folder: Path,
+):
+    _, first, second = _libraries_in_prep(session, user, insider, media_folder, prep_order="reversed")
+
+    response = _select(client, objs, insider_token, libraries=[first, second])
+
+    assert response.status_code == 200, response.text
+    assert ORDER_WARNING not in response.text
+
+
+@pytest.mark.parametrize("prep_order, warns", [("reversed", True), ("same", False)])
+def test_excel_matching_step_warns_when_prep_table_order_differs(
+    client: TestClient, session: SyncSession, objs: Objects, user, insider, insider_token: str, media_folder: Path,
+    prep_order: str, warns: bool,
+):
+    lab_prep, first, second = _libraries_in_prep(session, user, insider, media_folder, prep_order)
+    objs.params["lab_prep_id"] = lab_prep.id
+    _select(client, objs, insider_token, libraries=[first, second])
+
+    response = _excel(client, objs, insider_token, _csv({"Well1": 350, "Well2": 420}))
+
+    assert response.status_code == 200, response.text
+    assert 'id="left-list"' in response.text
+    assert (ORDER_WARNING in response.text) is warns

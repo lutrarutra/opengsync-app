@@ -455,3 +455,13 @@ def test_request_context_rejects_other_libraries(client: TestClient, session: Sy
     response = run.post("SelectLibrariesForm.Submit", {"selected_library_ids": json.dumps([other.id])})
 
     assert response.status_code == 404
+
+
+def test_selection_is_listed_by_id(setup: Setup, run: Run):
+    """Rows are by library id, not in selection order."""
+    first, second = setup.library([setup.s1]), setup.library([setup.s2])
+
+    response = run.select(second, first)
+
+    assert response.status_code == 200, response.text
+    assert [row["Library"] for row in spreadsheet_records(response)] == [first.id, second.id]

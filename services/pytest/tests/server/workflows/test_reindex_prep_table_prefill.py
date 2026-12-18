@@ -182,3 +182,108 @@ def test_manual_sequences_are_prefilled_one_row_per_index(
         {"sequence_i7": "AAAACCCC", "sequence_i5": "ACGTACGT"},
         {"sequence_i7": "GGGGTTTT", "sequence_i5": "TGCATGCA"},
     ]
+
+
+# ── Row order ──────────────────────────────────────────────────────────
+# The spreadsheet lists libraries by id, whatever order they were selected in. Started from a
+# lab prep, it warns when the prep table lists them in another order, as barcodes copied from
+# the prep table would then land on the wrong libraries.
+
+ORDER_WARNING = 'id="prep-order-warning"'
+
+
+def _two_libraries_in_prep(session: SyncSession, user, lab_prep: models.LabPrep) -> tuple[models.Library, models.Library]:
+    """Two libraries of one request in the prep, the first with the lower id."""
+    seq_request = create_seq_request(session, user)
+    libraries = []
+    for _ in range(2):
+        library = create_library(session, user, seq_request)
+        library.lab_prep_id = lab_prep.id
+        libraries.append(session.save(library, flush=True))
+    return libraries[0], libraries[1]
+
+
+def _prep_row(library: models.Library) -> dict:
+    return {"library_id": library.id, "library_name": library.name}
+
+
+def _select(client: OpenGSyncTestClient, token: str, library_ids: list[int], params: dict):
+    """Submit the select step; return its response (the barcode step) and the barcode table's library ids."""
+    workflow_uuid = str(uuid.uuid4())
+    response = post_form(
+        client, f"{PREFIX}/select-samples",
+        {"selected_library_ids": json.dumps(library_ids)},
+        token=token, params={"uuid": workflow_uuid, **params},
+    )
+    assert response.status_code == 200, response.text
+    workflow = ReindexWorkflow(step=None, r=redis.RedisClient(pool=client.app.state.redis_pool), uuid=workflow_uuid)  # type: ignore[arg-type]
+    return response, workflow.tables["barcode_table"]["library_id"].tolist()
+
+
+@pytest.mark.parametrize("context", ["global", "seq_request", "lab_prep"])
+def test_rows_are_sorted_by_library_id(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+    context: str,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    session.commit()
+    params = {"global": {}, "seq_request": {"seq_request_id": first.seq_request_id}, "lab_prep": {"lab_prep_id": lab_prep.id}}[context]
+
+    _, library_ids = _select(client, insider_token, [second.id, first.id], params)
+
+    assert library_ids == [first.id, second.id]
+
+
+def test_warns_when_prep_table_lists_libraries_in_another_order(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    _attach_prep_file(session, lab_prep, media_folder, [_prep_row(second), _prep_row(first)])
+    session.commit()
+
+    response, library_ids = _select(client, insider_token, [first.id, second.id], {"lab_prep_id": lab_prep.id})
+
+    assert library_ids == [first.id, second.id]
+    assert ORDER_WARNING in response.text
+
+
+def test_no_warning_when_prep_table_order_matches(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    unselected = _library_in_prep(session, user, lab_prep)
+    # A library that is not being reindexed, and a library listed on two rows, do not count
+    _attach_prep_file(session, lab_prep, media_folder, [_prep_row(unselected), _prep_row(first), _prep_row(second), _prep_row(first)])
+    session.commit()
+
+    response, _ = _select(client, insider_token, [second.id, first.id], {"lab_prep_id": lab_prep.id})
+
+    assert ORDER_WARNING not in response.text
+
+
+def test_no_warning_without_prep_file(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    session.commit()
+
+    response, _ = _select(client, insider_token, [second.id, first.id], {"lab_prep_id": lab_prep.id})
+
+    assert ORDER_WARNING not in response.text
+
+
+def test_no_warning_outside_a_lab_prep(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, media_folder: Path,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    _attach_prep_file(session, lab_prep, media_folder, [_prep_row(second), _prep_row(first)])
+    session.commit()
+
+    response, _ = _select(client, insider_token, [first.id, second.id], {})
+
+    assert ORDER_WARNING not in response.text

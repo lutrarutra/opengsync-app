@@ -40,6 +40,7 @@ class BAReportForm(BAReportWorkflowStep):
     def __init__(self, workflow: "BAReportWorkflow") -> None:
         super().__init__(workflow=workflow)
         self.active_tab = "excel"
+        self._context["prep_order_warning"] = self.prep_table_order_differs()
 
     def prepare(self):
         class SampleRow(BaseModel):

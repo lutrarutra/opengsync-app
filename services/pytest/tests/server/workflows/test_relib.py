@@ -9,6 +9,7 @@ from redis import Redis
 from opengsync_db import SyncSession, categories as C, queries as Q
 
 from ...db.create_units import create_library, create_protocol, create_seq_request
+from .library_annotation._workflow import spreadsheet_records
 from .._http import (
     OpenGSyncTestClient,
     assert_form_invalid,
@@ -647,3 +648,18 @@ def test_relib_table_rechecks_libraries_sequenced_after_selection(
     assert_form_invalid(response, "Only admins can edit sequenced libraries")
     session.expire_all()
     assert session.get_one(Q.library.select(id=library_a.id)).sample_name == "Sample_A"
+
+
+def test_relib_selection_is_listed_by_id(client: OpenGSyncTestClient, session: SyncSession, user, insider_token: str):
+    """Rows are by library id, not in selection order."""
+    seq_request, library_a, library_b = _create_relib_libraries(session, user)
+    params = {"uuid": str(uuid.uuid4()), "seq_request_id": seq_request.id}
+    get(client, f"{RELIB_PREFIX}/begin", insider_token, params=params)
+
+    response = post_form(
+        client, f"{RELIB_PREFIX}/select-samples", {"selected_library_ids": json.dumps([library_b.id, library_a.id])},
+        token=insider_token, params=params,
+    )
+
+    assert response.status_code == 200, response.text
+    assert [row["Library ID"] for row in spreadsheet_records(response)] == [library_a.id, library_b.id]

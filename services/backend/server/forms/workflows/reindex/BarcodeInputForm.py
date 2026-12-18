@@ -73,6 +73,7 @@ class BarcodeInputForm(BarcodeInputMixin, ReindexWorkflowStep):
         super().__init__(workflow=workflow)
         self.library_table = self.workflow.tables["library_table"]
         self.barcode_table = self.workflow.tables["barcode_table"]
+        self._context["prep_order_warning"] = self.prep_table_order_differs(atac=False)
 
         self.spreadsheet.columns["Library"].set_categories({
             row["library_id"]: f"{row['library_name']} [{row['library_id']}]"

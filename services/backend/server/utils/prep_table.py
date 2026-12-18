@@ -9,13 +9,16 @@ all wells, or one name for the four sequences of a 10x set. Wells and sequences
 identify one combination each, so they are given once per combination.
 """
 
+import os
 import re
 from dataclasses import dataclass, field
 
 import pandas as pd
+from loguru import logger
 
 from opengsync_db import models
 
+from ..core import config
 from . import barcodes
 
 SEPARATOR = ";"
@@ -28,6 +31,35 @@ BROADCAST_COLUMNS = {"kit_i7", "kit_i5", "name_i7", "name_i5"}
 # Wells of 96- and 384-well plates, optionally zero-padded (A1, A01, P24), or the tube number
 # some kits (e.g. NEB E7335) use as well
 WELL_PATTERN = re.compile(r"^([A-P]0*([1-9]|1[0-9]|2[0-4])|[1-9][0-9]{0,2})$")
+
+
+def read_prep_table(lab_prep: models.LabPrep) -> pd.DataFrame | None:
+    """The rows with a library of the lab prep's uploaded prep table, or None without a prep file
+    (``lab_prep.prep_file`` must be loaded)."""
+    if lab_prep.prep_file is None:
+        return None
+    path = os.path.join(config.settings.app_config.media_folder, lab_prep.prep_file.path)
+    if not os.path.exists(path):
+        logger.warning(f"Lab prep file not found at {path}")
+        return None
+
+    prep_table = pd.read_excel(path, "prep_table")
+    prep_table = prep_table.dropna(subset=["library_id", "library_name"])
+    prep_table["library_id"] = prep_table["library_id"].astype(pd.Int64Dtype())
+    return prep_table
+
+
+def library_order(prep_table: pd.DataFrame) -> list[int]:
+    """Library ids in the order the prep table lists them (first row of each library)."""
+    return [int(library_id) for library_id in prep_table["library_id"].drop_duplicates().tolist()]
+
+
+def order_differs(prep_order: list[int], library_ids: list[int]) -> bool:
+    """Whether the prep table (``prep_order``, see :func:`library_order`) lists the libraries of a
+    form in another order than the form does (``library_ids``). Only libraries in both count, so
+    a prep table with other libraries, or missing some, is no reason to warn."""
+    listed, in_prep = set(library_ids), set(prep_order)
+    return [i for i in prep_order if i in listed] != [i for i in library_ids if i in in_prep]
 
 
 def _clean_number_text(value: str) -> str:

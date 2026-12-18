@@ -9,6 +9,13 @@
     </div>
     <div class="modal-body" id="ba_report-form">
         {{ form.render_general_errors() }}
+        {% if prep_order_warning is defined and prep_order_warning %}
+        <div class="alert alert-warning py-2 mb-2" id="prep-order-warning">
+            <i class="bi bi-exclamation-triangle"></i>
+            The prep table lists these libraries in a different order. Libraries on the left are sorted by ID and
+            sizes are assigned row by row: drag them so each BA sample is next to its library.
+        </div>
+        {% endif %}
         <div class="row gap-3">
             <div id="left-list" class="list-group col">
                 {% for idx, row in form.sample_table.iterrows() %}

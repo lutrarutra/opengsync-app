@@ -1573,3 +1573,23 @@ class TestBarcodeClashColors:
         for sequence, (_, _, expected) in barcodes.items():
             classes = re.findall(rf'class="badge index-badge index-badges-[^" ]+ ([a-z-]+)"[^>]*>{sequence}<', response.text)
             assert classes and set(classes) == {expected}, (sequence, classes)
+
+
+def test_selection_is_listed_by_id(client: OpenGSyncTestClient, session: SyncSession, insider: models.User, insider_token: str):
+    """Rows are by library id, not in selection order."""
+    sr = create_seq_request(session, insider)
+    first, second = create_library(session, insider, sr), create_library(session, insider, sr)
+    _add_index(session, first, sequence_i7="ACGTAGGT")
+    _add_index(session, second, sequence_i7="TTGCAACC")
+    session.commit()
+    params = {"seq_request_id": sr.id, "uuid": str(uuid_mod.uuid4())}
+    get(client, f"{PREFIX}/begin", insider_token, params=params, htmx=True)
+
+    response = post_form(
+        client, f"{PREFIX}/select-libraries", {"selected_library_ids": json.dumps([second.id, first.id])},
+        token=insider_token, params=params,
+    )
+
+    assert response.status_code == 200, response.text
+    rows = _verify_rows(response)
+    assert first.name in str(rows[0][0]) and second.name in str(rows[1][0])

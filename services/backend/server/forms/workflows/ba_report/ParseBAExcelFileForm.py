@@ -19,6 +19,7 @@ class ParseBAExcelFileForm(BAReportWorkflowStep):
         super().__init__(workflow=workflow)
         self.excel_table = workflow.tables["excel_table"]
         self.sample_table = workflow.tables["sample_table"]
+        self._context["prep_order_warning"] = self.prep_table_order_differs()
 
     def prepare(self) -> None:
         # Back from the confirm step: list both sides in the order they were assigned

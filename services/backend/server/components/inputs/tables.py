@@ -78,7 +78,9 @@ class SelectTableField(BaseInputField):
             self.errors = ["Please select at least one item."]
             return False
 
-        self.data = int_ids
+        # By id, whatever order they were selected in (click order, or the table's for 'select all'):
+        # steps listing the selection then have a predictable order to type or paste values into
+        self.data = sorted(int_ids)
         self._self_validated = True
         return True
 

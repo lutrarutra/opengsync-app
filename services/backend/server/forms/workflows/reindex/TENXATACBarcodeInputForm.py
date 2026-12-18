@@ -50,6 +50,7 @@ class TENXATACBarcodeInputForm(ReindexWorkflowStep):
     def __init__(self, workflow: "ReindexWorkflow") -> None:
         super().__init__(workflow=workflow)
         self.barcode_table = self.workflow.tables["tenx_atac_barcode_table"]
+        self._context["prep_order_warning"] = self.prep_table_order_differs(atac=True)
         self.library_table = self.workflow.tables["library_table"]
 
         self.spreadsheet.columns["Library"].set_categories({
