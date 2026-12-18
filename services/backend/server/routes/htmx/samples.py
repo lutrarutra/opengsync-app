@@ -13,6 +13,7 @@ from ...components.tables import (
     Table, TableState, Col, Field, Text, Exact, Enum, Entity, Variant, related, TextColumn, StaticSpreadsheet,
 )
 from ... import forms
+from ...forms.common import sample_edit
 
 
 router = APIRouter(prefix="/samples", tags=["samples"])
@@ -114,6 +115,7 @@ class SampleTable(Table):
         "browse": Variant(["id", "name", "status"], **_browse),
         "browse-qubit-measure": Variant(["id", "name", "status", "qubit_concentration"], **_browse),
         "browse-ba-report": Variant(["id", "name", "status", "avg_fragment_size"], **_browse),
+        "browse-sample-edit": Variant(["id", "name", "project", "organism", "status"], **_browse),
     }
 
 
@@ -125,6 +127,7 @@ def render_sample_table(
     seq_request_id: int | None = Query(None, description="Optional seq request ID to filter samples"),
     organism_id: int | None = Query(None, description="Optional organism ID to filter samples (insiders)"),
     browse: str | None = Query(None, description="Optional browse context to filter samples"),
+    editable: bool = Query(False, description="Only samples whose name, organism and project the user may edit"),
     state: TableState = Depends(SampleTable.params),
     current_user: models.User = Depends(dependencies.require_user),
     session: SyncSession = Depends(dependencies.db_session),
@@ -163,6 +166,9 @@ def render_sample_table(
         table.use("organism", organism_id=organism_id)
     elif not current_user.is_insider:
         stmt = Q.sample.select(viewer_id=current_user.id, statement=stmt)
+
+    if editable:
+        stmt = stmt.where(sample_edit.editable(current_user.id))
 
     if browse is not None:
         table.use(f"browse-{browse}" if f"browse-{browse}" in SampleTable.variants else "browse", browse=browse)

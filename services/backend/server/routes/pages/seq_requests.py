@@ -5,6 +5,7 @@ from sqlalchemy import orm
 from opengsync_db import models, queries as Q, categories as C
 
 from ...core import dependencies, responses
+from ...forms.common import sample_edit
 
 router = APIRouter(prefix="/seq_requests", tags=["seq_requests"])
 
@@ -79,6 +80,7 @@ def seq_request_page(
         template="seq_request_page.html",
         seq_request=seq_request,
         can_delete=bool(session.scalar(Q.seq_request.delete_permission(seq_request.id, user_id))),
+        num_editable_samples=sample_edit.count_editable(session, user_id, seq_request_id=seq_request.id),
         submit_checklist_steps_completed=sum(1 for item in submit_steps if item),
         submit_checklist_steps_total=len(submit_steps),
         review_checklist_steps_completed=sum(1 for item in review_checklist.values() if item),

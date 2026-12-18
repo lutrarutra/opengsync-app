@@ -301,6 +301,8 @@
                     disabled_reason=none if seq_request.status == C.SeqRequestStatus.ACCEPTED else "Samples can only be stored once the request has been accepted.") }}
                 {% endif %}
                 {% set can_edit_libraries = seq_request.status == C.SeqRequestStatus.DRAFT or current_user.is_insider %}
+                {{ workflow_tile("Edit Samples", "Change the names, organisms and projects of samples.", url_for('SampleEditWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-pencil",
+                    disabled_reason=none if num_editable_samples > 0 else ("Samples with sequenced libraries can only be edited by admins." if current_user.is_insider else "Samples can only be edited while their project is a draft.")) }}
                 {% if seq_request.submission_type == C.SubmissionType.POOLED_LIBRARIES %}
                 {{ workflow_tile("Merge Pools", "Merge pools by combining all libraries from selected pools into a new pool.", url_for('MergePoolsWorkflow.Begin', seq_request_id=seq_request.id), img="merge.svg",
                     disabled_reason=none if can_edit_libraries else "You can no longer edit libraries after the request has been submitted.") }}

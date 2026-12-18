@@ -612,3 +612,57 @@ def test_edit_client_rename_keeps_existing_status(
     session.refresh(sample)
     assert sample.name == "Client_Renamed"
     assert sample.status == C.SampleStatus.STORED
+
+
+# ── Sequenced libraries lock name and organism (admin only); a rename renames the sample's libraries ──
+
+
+def _sample_with_library(session: SyncSession, user: models.User, status: C.LibraryStatus = C.LibraryStatus.DRAFT):
+    from opengsync_db import actions
+    from ...db.create_units import create_library, create_seq_request
+
+    sample = create_sample(session, user, create_project(session, user))
+    sample.name = "Locked_Sample"
+    library = create_library(session, user, create_seq_request(session, user))
+    library.sample_name = "Locked_Sample"
+    library.status = status
+    actions.link_sample_library(session, sample.id, library.id)
+    session.commit()
+    return sample, library
+
+
+def test_edit_sequenced_sample_is_admin_only(client: TestClient, session: SyncSession, user, insider_token, admin_token):
+    sample, library = _sample_with_library(session, user, C.LibraryStatus.SEQUENCED)
+
+    rendered = get(client, _edit_path(sample.id), insider_token)
+    assert rendered.status_code == 200
+    assert "only admins can change its name or organism" in rendered.text
+
+    response = post_form(client, _edit_path(sample.id), _payload("Renamed_Sample"), token=insider_token)
+    assert_form_invalid(response, "only admins can change its name or organism")
+    assert _reload(session, sample).name == "Locked_Sample"
+
+    response = post_form(client, _edit_path(sample.id), _payload("Renamed_Sample"), token=admin_token)
+    assert_htmx_redirect(response, f"/samples/{sample.id}")
+    assert _reload(session, sample).name == "Renamed_Sample"
+    session.expire_all()
+    renamed = session.get_one(Q.library.select(id=library.id))
+    assert renamed.sample_name == "Renamed_Sample"
+    assert renamed.name == f"Renamed_Sample_{renamed.type.identifier}"
+
+
+def test_edit_sequenced_sample_insider_can_still_change_status(client: TestClient, session: SyncSession, user, insider_token):
+    sample, _ = _sample_with_library(session, user, C.LibraryStatus.SHARED)
+
+    response = post_form(client, _edit_path(sample.id), _payload("Locked_Sample", status=C.SampleStatus.STORED.id), token=insider_token)
+    assert_htmx_redirect(response, f"/samples/{sample.id}")
+    assert _reload(session, sample).status == C.SampleStatus.STORED
+
+
+def test_edit_customer_rename_renames_libraries(client: TestClient, session: SyncSession, user, user_token):
+    sample, library = _sample_with_library(session, user)
+
+    response = post_form(client, _edit_path(sample.id), _payload("Renamed_Sample"), token=user_token)
+    assert_htmx_redirect(response, f"/samples/{sample.id}")
+    session.expire_all()
+    assert session.get_one(Q.library.select(id=library.id)).sample_name == "Renamed_Sample"

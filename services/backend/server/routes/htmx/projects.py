@@ -175,6 +175,20 @@ def query_projects(
         word=word, page=page, order_column=models.Project.title, label=query_options.project_label,
     )
 
+@router.get("/query-editable")
+def query_editable_projects(
+    word: str | None = Query(None, description="Search word for project title or identifier"),
+    page: int = Query(0, ge=0, description="Page number, starting from 0"),
+    current_user_id: int = Depends(dependencies.require_user_id),
+    session: SyncSession = Depends(dependencies.db_session),
+) -> Response:
+    """Options for a spreadsheet QueryColumn: the projects the user may add samples to (draft ones; all for insiders)."""
+    return query_options.options_response(
+        session, Q.project.select().where(Q.project.access_level(current_user_id) >= C.AccessLevel.WRITE),
+        columns=query_options.PROJECT_SEARCH_COLUMNS,
+        word=word, page=page, order_column=models.Project.title, label=query_options.project_label,
+    )
+
 @router.get("/{project_id}/export", dependencies=[Depends(dependencies.project_permissions)])
 def export_project_data(
     project_id: int,

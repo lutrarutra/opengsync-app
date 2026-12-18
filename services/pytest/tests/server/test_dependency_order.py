@@ -38,6 +38,7 @@ CHECKED_IN_INIT_PREFIXES = (
     "/htmx/files/upload",  # MediaFileForm.check_permissions
     "/htmx/workflows/reindex/", "/htmx/workflows/merge-pools/", "/htmx/workflows/library-remux/",
     "/htmx/workflows/index-check/",
+    "/htmx/workflows/sample-edit/",  # SampleEditWorkflow.Init: project / request access, insider without context
     "/htmx/actions/reseq-action", "/htmx/actions/edit-library-properties-action",
 )
 

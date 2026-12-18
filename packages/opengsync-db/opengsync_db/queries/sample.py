@@ -124,6 +124,33 @@ def permissions(sample_id: int, user_id: int) -> sa.Select[AccessLevel]:
     return sa.select(access_level(user_id)).where(Sample.id == sample_id)
 
 
+def has_sequenced_library() -> sa.ColumnElement[bool]:
+    """The sample has a library that was sequenced (LibraryStatus.sequenced)."""
+    return sa.select(1).where(
+        links.SampleLibraryLink.sample_id == Sample.id,
+        Library.id == links.SampleLibraryLink.library_id,
+        Library.status.in_(LibraryStatus.sequenced()),
+    ).correlate_except(links.SampleLibraryLink, Library).exists()
+
+
+def edit_access_level(user_id: int) -> sa.ColumnElement[AccessLevel]:
+    """Access for editing a sample's name, organism and project: ``access_level``, except that a sample
+    with a sequenced library is read-only for everyone but admins, because its data is already delivered
+    under the old values."""
+    level = access_level(user_id)
+    return sa.case(
+        (
+            sa.and_(has_sequenced_library(), level < AccessLevel.ADMIN),
+            sa.func.least(level, AccessLevel.READ),
+        ),
+        else_=level,
+    )
+
+
+def edit_permissions(sample_id: int, user_id: int) -> sa.Select[AccessLevel]:
+    return sa.select(edit_access_level(user_id)).where(Sample.id == sample_id)
+
+
 def where_clauses(
     id: int | None = None,
     name: str | None = None,

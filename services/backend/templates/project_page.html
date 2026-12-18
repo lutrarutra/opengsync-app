@@ -54,6 +54,11 @@
                         {{ modal_button("Edit", class="dropdown-item", url=url_for('ProjectForm.Edit', project_id=project.id), disabled=access_level < C.AccessLevel.WRITE,
                             disabled_tooltip="Only insiders can edit a project after it is submitted.", tooltip_position="left") }}
                     </li>
+                    <li>
+                        {{ modal_button("Edit Samples", class="dropdown-item", size="fullscreen", url=url_for('SampleEditWorkflow.Begin', project_id=project.id),
+                            disabled=access_level < C.AccessLevel.WRITE,
+                            disabled_tooltip="Samples can only be edited while the project is a draft.", tooltip_position="left") }}
+                    </li>
                     {% if current_user.is_insider %}
                     <li>
                         {{ modal_button("Split", class="dropdown-item", size="fullscreen", url=url_for('SplitProjectWorkflow.Begin', project_id=project.id)) }}

@@ -15,6 +15,7 @@ from . import split_project
 from . import index_check
 from . import sample_submission_layout
 from . import sample_links
+from . import sample_edit
 
 __all__ = [
     "library_annotation",
@@ -33,4 +34,5 @@ __all__ = [
     "index_check",
     "sample_submission_layout",
     "sample_links",
+    "sample_edit",
 ]

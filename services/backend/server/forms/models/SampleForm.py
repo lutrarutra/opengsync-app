@@ -6,6 +6,7 @@ from opengsync_db.transitions import run_operation, create as create_ops, manual
 from ...core import responses, dependencies, exceptions as exc
 from ...components import inputs
 from ..HTMXForm import HTMXForm, RouteFunc, FormFunc, htmx_route
+from ..common import sample_edit, library_edit
 
 
 def _check_sample_name(val: str) -> str | None:
@@ -38,6 +39,8 @@ class SampleForm(HTMXForm):
         super().__init__()
         self.sample = sample
         self.access_level = C.AccessLevel.NONE
+        # Name and organism: admin-only once the sample has a sequenced library (Q.sample.edit_access_level)
+        self.locked = False
         self.post_url = responses.url_for("SampleForm.Edit", sample_id=sample.id)
 
     @classmethod
@@ -46,6 +49,7 @@ class SampleForm(HTMXForm):
             sample_id: int,
             session: SyncSession = Depends(dependencies.db_session),
             access_level: C.AccessLevel = Depends(dependencies.sample_permissions),
+            user_id: int = Depends(dependencies.require_user_id),
         ) -> "SampleForm":
             if access_level < C.AccessLevel.WRITE:
                 raise exc.NoPermissionsException("You do not have permission to edit this sample.")
@@ -53,6 +57,11 @@ class SampleForm(HTMXForm):
             form = SampleForm(sample=sample)
             form.access_level = access_level
             form.status.read_only = access_level < C.AccessLevel.INSIDER
+            form.locked = session.get_access_level(Q.sample.edit_permissions(sample_id, user_id)) < C.AccessLevel.WRITE
+            if form.locked:
+                form.name.read_only = True
+                form.organism.read_only = True
+                form.name.description = sample_edit.SAMPLE_LOCKED
             return form
 
         return dependency
@@ -74,8 +83,13 @@ class SampleForm(HTMXForm):
     def Edit(cls) -> RouteFunc:
         def submit(
             session: SyncSession = Depends(dependencies.db_session),
+            current_user_id: int = Depends(dependencies.require_user_id),
             form: "SampleForm" = Depends(SampleForm.Validate()),
     ) -> Response:
+            if form.locked and (form.name.data != form.sample.name or form.organism.data != form.sample.organism_id):
+                form.name.errors.append(sample_edit.SAMPLE_LOCKED)
+                raise exc.FormValidationException(form)
+
             # Validate name characters
             if error := _check_sample_name(form.name.data):
                 form.name.errors.append(error)
@@ -95,8 +109,15 @@ class SampleForm(HTMXForm):
                 form.organism.errors.append("Invalid organism selected.")
                 raise exc.FormValidationException(form)
 
+            # Renaming the sample renames the libraries named after it, so those must be editable too
+            if form.name.data != form.sample.name:
+                renamed = [library.id for library in sample_edit.libraries_named_after(session, form.sample)]
+                if locked := library_edit.not_editable(session, current_user_id, renamed):
+                    form.name.errors.append(f"Renaming changes the name of these libraries, which you can no longer edit: {', '.join(locked)}")
+                    raise exc.FormValidationException(form)
+
             with run_operation(session, manual_ops.EDIT_SAMPLE, subject=form.sample, comment=form.status_comment.data):
-                form.sample.name = form.name.data
+                sample_edit.rename(session, form.sample, form.name.data)
                 form.sample.organism = organism
                 form.sample.status = C.SampleStatus.get(form.status.data) if form.status.data is not None else None
                 session.save(form.sample)
