@@ -7,7 +7,7 @@ from opengsync_db import models, SyncSession
 from ....core import dependencies, exceptions as exc
 from ....components import inputs
 from ...HTMXForm import RouteFunc, htmx_route
-from .SampleLinksWorkflow import SampleLinksWorkflowStep, SampleLinksWorkflow, EXPIRED
+from .SampleLinksWorkflow import SampleLinksWorkflowStep, SampleLinksWorkflow, EXPIRED, MUX_COLUMNS
 
 
 def _pool_labels(library_table: pd.DataFrame) -> list[str]:
@@ -77,7 +77,7 @@ class SelectLibrariesForm(SampleLinksWorkflowStep):
                 "organism_id": pd.array([link.sample.organism_id for link in links], dtype="Int64"),
                 **{
                     column: [(link.mux or {}).get(column.removeprefix("mux_")) for link in links]
-                    for column in ("mux_barcode", "mux_pattern", "mux_read")
+                    for column in MUX_COLUMNS
                 },
             })
 

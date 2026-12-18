@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Sequence
 
 import sqlalchemy as sa
 from sqlalchemy import orm
@@ -81,9 +81,9 @@ class LabPrep(Base):
         # Failed/rejected/archived/removed libraries need no further work and never block a step
         active_libraries = [library for library in self.libraries if library.status not in LabPrep.CHECKLIST_SKIPPED_LIBRARY_STATUSES]
 
-        oligo_mux_required = any(library.mux_type in [MUXType.TENX_OLIGO, MUXType.TENX_ABC_HASH]  for library in active_libraries)
+        oligo_mux_required = any(library.mux_type is not None and library.mux_type.is_oligo for library in active_libraries)
         flex_mux_required = any(library.mux_type == MUXType.TENX_FLEX_PROBE for library in active_libraries)
-        on_chip_mux_required = any(library.mux_type == MUXType.TENX_ON_CHIP for library in active_libraries)
+        on_chip_mux_required = any(library.mux_type is not None and library.mux_type.is_on_chip for library in active_libraries)
 
         oligo_mux_annotated = True
         flex_mux_annotated = True
@@ -93,37 +93,25 @@ class LabPrep(Base):
         flex_mux_libraries_annotations_missing = set()
         on_chip_mux_libraries_annotations_missing = set()
 
-        for library in active_libraries:
-            if library.mux_type is None:
-                continue
+        def links_annotated(library: "Library", keys: Sequence[str]) -> bool:
+            return all(
+                all(link.mux.get(key) for key in keys) if link.mux else False
+                for link in library.sample_links if link.sample.status != SampleStatus.REJECTED
+            )
 
-            match library.mux_type:
-                case MUXType.TENX_OLIGO | MUXType.TENX_ABC_HASH:
-                    for link in library.sample_links:
-                        if link.sample.status == SampleStatus.REJECTED:
-                            continue
-                        _oligo_mux_annotated = all(link.mux.get(key) for key in library.mux_type.mux_columns) if link.mux else False
-                        if not _oligo_mux_annotated:
-                            oligo_mux_libraries_annotations_missing.add(library.name)
-                            oligo_mux_annotated = False
-                case MUXType.TENX_FLEX_PROBE:
-                    for link in library.sample_links:
-                        if link.sample.status == SampleStatus.REJECTED:
-                            continue
-                        _flex_mux_annotated = all(link.mux.get(key) for key in library.mux_type.mux_columns) if link.mux else False
-                        if not _flex_mux_annotated:
-                            flex_mux_libraries_annotations_missing.add(library.name)
-                            flex_mux_annotated = False
-                case MUXType.TENX_ON_CHIP:
-                    for link in library.sample_links:
-                        if link.sample.status == SampleStatus.REJECTED:
-                            continue
-                        _on_chip_mux_annotated = all(link.mux.get(key) for key in library.mux_type.mux_columns) if link.mux else False
-                        if not _on_chip_mux_annotated:
-                            on_chip_mux_libraries_annotations_missing.add(library.name)
-                            on_chip_mux_annotated = False
-                case _:
-                    continue        
+        # A library multiplexed on two levels (OCM + antibody hashing) needs both annotated
+        for library in active_libraries:
+            if (mux_type := library.mux_type) is None:
+                continue
+            if mux_type.is_oligo and not links_annotated(library, ("barcode", "read", "pattern")):
+                oligo_mux_libraries_annotations_missing.add(library.name)
+                oligo_mux_annotated = False
+            if mux_type == MUXType.TENX_FLEX_PROBE and not links_annotated(library, mux_type.mux_columns):
+                flex_mux_libraries_annotations_missing.add(library.name)
+                flex_mux_annotated = False
+            if mux_type.is_on_chip and not links_annotated(library, (mux_type.ocm_key,)):  # type: ignore[arg-type]
+                on_chip_mux_libraries_annotations_missing.add(library.name)
+                on_chip_mux_annotated = False
 
         samples_pooled = (oligo_mux_required or flex_mux_required or on_chip_mux_required) if libraries_added else None
         mux_required = oligo_mux_required or flex_mux_required or on_chip_mux_required

@@ -507,3 +507,85 @@ def test_oligo_invalid_submission_is_rendered_unchanged(
     assert_form_invalid(response, message)
     submitted = [dict(zip(OLIGO_COLUMNS, [f"Smpl{i + 1}", "PoolA", *row])) for i, row in enumerate(rows)]
     assert spreadsheet_records(response) == submitted
+
+
+# ── On-chip multiplexing + antibody hashing (TENX_OCM_ABC_HASH) ─────────────
+# Both steps apply: the on-chip barcode goes to 'ocm_barcode', the hashtag to barcode/pattern/read, each keeping the
+# other. An on-chip barcode is shared by the hashed samples of its channel; a hashtag is unique per channel.
+
+OCM_ABC_OLIGO_COLUMNS = ["Sample Name", "Multiplexing Pool", "OCM Barcode", "Kit", "Feature", "Sequence", "Pattern", "Read"]
+HASHTAG_1, HASHTAG_2 = "GTCAACTCTTTAGCG", "TGATGGCCTATTGGG"
+
+
+def _ocm_abc_libraries(prep: Prep, mux: dict[models.Sample, dict]) -> tuple[models.Library, models.Library]:
+    """GEX and antibody capture libraries of PoolA with Smpl1-Smpl3, each sample's link starting with ``mux``."""
+    libraries = (
+        prep.library("PoolA", C.LibraryType.TENX_SC_GEX_3PRIME, [], C.MUXType.TENX_OCM_ABC_HASH),
+        prep.library("PoolA", C.LibraryType.TENX_ANTIBODY_CAPTURE, [], C.MUXType.TENX_OCM_ABC_HASH),
+    )
+    for library in libraries:
+        for sample, sample_mux in mux.items():
+            actions.link_sample_library(prep.session, sample.id, library.id, mux=dict(sample_mux))
+    prep.session.commit()
+    return libraries
+
+
+def test_ocm_abc_on_chip_step_keeps_hashtags(client: TestClient, prep: Prep, insider_token: str):
+    hashtags = {prep.s1: HASHTAG_1, prep.s2: HASHTAG_2, prep.s3: HASHTAG_1}
+    gex, abc = _ocm_abc_libraries(prep, {s: {"barcode": h, "pattern": PATTERN, "read": "R2"} for s, h in hashtags.items()})
+
+    begin = get(client, _url(client, "Begin"), insider_token, params=prep.params(C.MUXType.TENX_ON_CHIP))
+    assert begin.status_code == 200, begin.text
+    assert sorted(record["Demultiplexed Name"] for record in spreadsheet_records(begin)) == ["Smpl1", "Smpl2", "Smpl3"]
+
+    # Smpl1 and Smpl2 share channel OB1
+    rows = [["Smpl1", "PoolA", "1"], ["Smpl2", "PoolA", "OB1"], ["Smpl3", "PoolA", "OB2"]]
+    response = post_form(client, _url(client, "OCMMuxForm.Submit"), spreadsheet_payload(OCM_COLUMNS, rows), token=insider_token, params=prep.params(C.MUXType.TENX_ON_CHIP))
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    ocm = {"Smpl1": "OB1", "Smpl2": "OB1", "Smpl3": "OB2"}
+    for library in (gex, abc):
+        assert prep.mux(library) == {
+            s.name: {"ocm_barcode": ocm[s.name], "barcode": h, "pattern": PATTERN, "read": "R2"} for s, h in hashtags.items()
+        }
+
+
+def test_ocm_abc_oligo_step_hashtags_unique_per_channel(client: TestClient, prep: Prep, insider_token: str):
+    ocm = {prep.s1: "OB1", prep.s2: "OB1", prep.s3: "OB2"}
+    gex, abc = _ocm_abc_libraries(prep, {s: {"ocm_barcode": b} for s, b in ocm.items()})
+
+    begin = get(client, _url(client, "Begin"), insider_token, params=prep.params(C.MUXType.TENX_OLIGO))
+    assert begin.status_code == 200, begin.text
+    # Each sample's channel is shown, read only
+    assert {record["Sample Name"]: record["OCM Barcode"] for record in spreadsheet_records(begin)} == {
+        "Smpl1": "OB1", "Smpl2": "OB1", "Smpl3": "OB2",
+    }
+
+    def submit(hashtags: list[str]):
+        rows = [[s.name, "PoolA", ocm[s], "", "", h, PATTERN, "R2"] for s, h in zip(ocm, hashtags)]
+        return post_form(client, _url(client, "OligoMuxForm.Submit"), spreadsheet_payload(OCM_ABC_OLIGO_COLUMNS, rows), token=insider_token, params=prep.params(C.MUXType.TENX_OLIGO))
+
+    # Twice in channel OB1
+    assert_form_invalid(submit([HASHTAG_1, HASHTAG_1, HASHTAG_2]), "Definitions must be unique for each sample.")
+
+    # The same hashtag in channels OB1 and OB2
+    response = submit([HASHTAG_1, HASHTAG_2, HASHTAG_1])
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    hashtags = {"Smpl1": HASHTAG_1, "Smpl2": HASHTAG_2, "Smpl3": HASHTAG_1}
+    for library in (gex, abc):
+        assert prep.mux(library) == {
+            s.name: {"ocm_barcode": b, "barcode": hashtags[s.name], "pattern": PATTERN, "read": "R2"} for s, b in ocm.items()
+        }
+
+
+def test_plain_ocm_and_ocm_abc_in_one_prep(client: TestClient, prep: Prep, insider_token: str):
+    """In one on-chip step: plain on-chip barcodes are unique per pool and stored as 'barcode'."""
+    plain = prep.library("PoolB", C.LibraryType.TENX_SC_GEX_3PRIME, [prep.s4], C.MUXType.TENX_ON_CHIP)
+    gex, _ = _ocm_abc_libraries(prep, {prep.s1: {}, prep.s2: {}})
+
+    rows = [["Smpl1", "PoolA", "OB3"], ["Smpl2", "PoolA", "OB3"], ["Smpl4", "PoolB", "OB1"]]
+    response = post_form(client, _url(client, "OCMMuxForm.Submit"), spreadsheet_payload(OCM_COLUMNS, rows), token=insider_token, params=prep.params(C.MUXType.TENX_ON_CHIP))
+
+    assert_htmx_redirect(response, f"/lab_preps/{prep.lab_prep.id}")
+    assert prep.mux(gex) == {"Smpl1": {"ocm_barcode": "OB3"}, "Smpl2": {"ocm_barcode": "OB3"}}
+    assert prep.mux(plain) == {"Smpl4": {"barcode": "OB1"}}

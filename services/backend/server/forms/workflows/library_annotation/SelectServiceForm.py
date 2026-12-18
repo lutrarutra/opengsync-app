@@ -17,7 +17,7 @@ class OptionalAssaysForm(SubHTMXForm):
     vdj_t_gd = inputs.boolean.CheckboxInputField("VDJ-T-GD")
     crispr_screening = inputs.boolean.CheckboxInputField("CRISPR Screening")
     antibody_capture = inputs.boolean.CheckboxInputField("Cell Surface Protein Quantification")
-    antibody_multiplexing = inputs.boolean.CheckboxInputField("Antibody-based Cell Hashing (in the Cell Surface Protein library)", description="Multiple samples per library with antibody-based cell tagging. Only available with cell surface protein capture.")
+    antibody_multiplexing = inputs.boolean.CheckboxInputField("Antibody-based Cell Hashing (in the Cell Surface Protein library)", description="Multiple samples per library with antibody-based cell tagging. Only available with cell surface protein capture. Can be combined with 10X On-Chip Multiplexing: hashed samples in each on-chip channel.")
     antibody_capture_kit = inputs.string.StringInputField("Antibody Capture Kit", description="Specify the antibody capture kit used for cell surface protein quantification.", max_length=64, required=False, placeholder="Required")
 
     parse_mux = inputs.boolean.CheckboxInputField("Parse Biosciences Sample Multiplexing", description="Multiple samples per library with Parse Biosciences multiplexing. Only available with Parse Biosciences assays.")
@@ -34,7 +34,7 @@ class OptionalAssaysForm(SubHTMXForm):
 class AdditionalSerevicesForm(SubHTMXForm):
     oligo_multiplexing = inputs.boolean.CheckboxInputField("Oligo-based Cell Tagging (CMO/HTO/LMO/Antibodies)", description="Multiple samples per library with oligo-based cell tagging, e.g. CMO/HTO/LMO/Antibodies..")
     oligo_multiplexing_kit = inputs.string.StringInputField("Multiplexing Kit", description="Multiplexing Kit", max_length=models.links.SampleLibraryLink.MAX_MUX_FIELD_LENGTH, required=False, placeholder="Required")
-    ocm_multiplexing = inputs.boolean.CheckboxInputField("10X On-Chip Multiplexing (GEM-X)", description="Multiple samples per library using 10X On-Chip Multiplexing")
+    ocm_multiplexing = inputs.boolean.CheckboxInputField("10X On-Chip Multiplexing (GEM-X)", description="Multiple samples per library using 10X On-Chip Multiplexing. Can be combined with antibody-based cell hashing.")
     nuclei_isolation = inputs.boolean.CheckboxInputField("Nuclei Isolation")
 
 
@@ -77,7 +77,7 @@ class SelectServiceForm(LibraryAnnotationWorkflowStep):
             if form.workflow.metadata.get("mux_type_id") == C.MUXType.TENX_OLIGO.id:
                 form.additional_services.oligo_multiplexing.data = True
                 form.additional_services.oligo_multiplexing_kit.data = form.workflow.metadata.get("oligo_multiplexing_kit", "")
-            elif form.workflow.metadata.get("mux_type_id") == C.MUXType.TENX_ON_CHIP.id:
+            elif form.workflow.metadata.get("mux_type_id") in (C.MUXType.TENX_ON_CHIP.id, C.MUXType.TENX_OCM_ABC_HASH.id):
                 form.additional_services.ocm_multiplexing.data = True
 
             form.additional_info.data = form.workflow.metadata.get("additional_info", "")
@@ -115,9 +115,7 @@ class SelectServiceForm(LibraryAnnotationWorkflowStep):
                 form.optional_assays.antibody_multiplexing.errors.append("Please select only one multiplexing method.")
                 form.additional_services.oligo_multiplexing.errors.append("Please select only one multiplexing method.")
 
-            if form.optional_assays.antibody_multiplexing.data and form.additional_services.ocm_multiplexing.data:
-                form.optional_assays.antibody_multiplexing.errors.append("Please select only one multiplexing method.")
-                form.additional_services.ocm_multiplexing.errors.append("Please select only one multiplexing method.")
+            # Antibody hashing and on-chip multiplexing combine: hashtags within each on-chip channel (TENX_OCM_ABC_HASH)
 
             if form.additional_services.oligo_multiplexing.data and form.additional_services.ocm_multiplexing.data:
                 form.additional_services.oligo_multiplexing_kit.errors.append("Please select only one multiplexing method.")
@@ -148,6 +146,8 @@ class SelectServiceForm(LibraryAnnotationWorkflowStep):
 
             if oligo_multiplexing:
                 form.workflow.metadata["mux_type_id"] = C.MUXType.TENX_OLIGO.id
+            elif ocm_multiplexing and antibody_multiplexing:
+                form.workflow.metadata["mux_type_id"] = C.MUXType.TENX_OCM_ABC_HASH.id
             elif ocm_multiplexing:
                 form.workflow.metadata["mux_type_id"] = C.MUXType.TENX_ON_CHIP.id
             elif flex_barcode_multiplexing:

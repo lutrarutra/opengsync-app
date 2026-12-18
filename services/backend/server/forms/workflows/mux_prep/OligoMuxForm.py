@@ -23,26 +23,38 @@ from .MuxPrepWorkflow import MuxPrepWorkflow, MuxPrepWorkflowStep
 class MuxGroupSchema(BaseModel):
     sample_name: str
     sample_pool: str
+    mux_ocm_barcode: str | None = None
     mux_barcode: str | None = None
     mux_pattern: str | None = None
     mux_read: str | None = None
 
 
+def oligo_prep_columns(ocm: bool) -> list:
+    """The columns of the lab's oligo spreadsheets (mux prep, library remux).
+
+    ``ocm``: with the on-chip barcode of hashtags within on-chip channels (TENX_OCM_ABC_HASH), read only.
+    """
+    return [
+        TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
+        TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
+    ] + ([TextColumn("ocm_barcode_id", "OCM Barcode", 110, read_only=True)] if ocm else []) + [
+        kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
+        TextColumn("feature", "Feature", 150, max_length=models.Feature.name.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x)),
+        TextColumn("barcode", "Sequence", 200, max_length=models.Feature.sequence.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x, keep=[], replace_white_spaces_with="")),
+        TextColumn("pattern", "Pattern", 180, max_length=models.Feature.pattern.type.length, clean_up_fnc=lambda x: x.strip() if pd.notna(x) else None),
+        DropdownColumn("read", "Read", 80, choices=["R2", "R1"]),
+    ]
+
+
 class OligoMuxForm(MuxPrepWorkflowStep):
     workflow: MuxPrepWorkflow
     template_path = "workflows/mux_prep/mux_prep-oligo_mux_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(
-        columns=[
-            TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
-            TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
-            kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
-            TextColumn("feature", "Feature", 150, max_length=models.Feature.name.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x)),
-            TextColumn("barcode", "Sequence", 200, max_length=models.Feature.sequence.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x, keep=[], replace_white_spaces_with="")),
-            TextColumn("pattern", "Pattern", 180, max_length=models.Feature.pattern.type.length, clean_up_fnc=lambda x: x.strip() if pd.notna(x) else None),
-            DropdownColumn("read", "Read", 80, choices=["R2", "R1"]),
-        ],
-        allow_new_rows=False,
-    )
+    # Columns are added in build(): the on-chip barcode only when the prep has hashtags within on-chip channels
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[], allow_new_rows=False)
+
+    def __init__(self, workflow: MuxPrepWorkflow) -> None:
+        super().__init__(workflow=workflow)
+        self.pooling_table = pd.DataFrame()
 
     @staticmethod
     def get_mux_table(sample_pooling_table: pd.DataFrame) -> pd.DataFrame:
@@ -53,10 +65,13 @@ class OligoMuxForm(MuxPrepWorkflowStep):
             df["mux_pattern"] = None
         if "mux_barcode" not in df.columns:
             df["mux_barcode"] = None
+        if "mux_ocm_barcode" not in df.columns:
+            df["mux_ocm_barcode"] = None
 
         mux_data: dict[str, list] = {
             "sample_name": [],
             "sample_pool": [],
+            "ocm_barcode_id": [],
             "barcode": [],
             "pattern": [],
             "read": [],
@@ -69,6 +84,7 @@ class OligoMuxForm(MuxPrepWorkflowStep):
         ):
             mux_data["sample_name"].append(key.sample_name)
             mux_data["sample_pool"].append(key.sample_pool)
+            mux_data["ocm_barcode_id"].append(key.mux_ocm_barcode)
             mux_data["barcode"].append(key.mux_barcode)
             mux_data["pattern"].append(key.mux_pattern)
             mux_data["read"].append(key.mux_read)
@@ -84,12 +100,13 @@ class OligoMuxForm(MuxPrepWorkflowStep):
             ),
             expand_mux_=True,
         )
-        pooling_table = pooling_table[
-            pooling_table["mux_type"].isin([C.MUXType.TENX_OLIGO, C.MUXType.TENX_ABC_HASH])
-        ]
+        pooling_table = pooling_table[pooling_table["mux_type"].isin(C.MUXType.oligo_types())]
         mux_table = cls.get_mux_table(pooling_table)
 
         form = cls(workflow=workflow)
+        form.pooling_table = pooling_table
+        for column in oligo_prep_columns(ocm=bool(pooling_table["mux_type"].isin(C.MUXType.on_chip_types()).any())):
+            form.spreadsheet.add_column(column)
         form.spreadsheet.configure(
             csrf_token=form.csrf_token_value,
             post_url=form.post_url,
@@ -141,9 +158,14 @@ class OligoMuxForm(MuxPrepWorkflowStep):
                 )
                 kits[identifier] = (kit, kit_df)
 
+            # Hashtags within on-chip channels are unique per channel; the read-only column is the links', not posted
+            df["ocm_barcode_id"] = parsing.map_columns(
+                df, OligoMuxForm.get_mux_table(form.pooling_table), ["sample_name", "sample_pool"], "ocm_barcode_id"
+            ) if not form.pooling_table.empty else None
+            pool_columns = ["sample_pool", "ocm_barcode_id"]
             duplicate_oligo = (
-                (df.duplicated(subset=["sample_pool", "barcode", "pattern", "read"], keep=False) & custom_feature)
-                | (df.duplicated(subset=["sample_pool", "kit", "feature"], keep=False) & kit_feature)
+                (df.duplicated(subset=pool_columns + ["barcode", "pattern", "read"], keep=False) & custom_feature)
+                | (df.duplicated(subset=pool_columns + ["kit", "feature"], keep=False) & kit_feature)
             )
 
             for identifier, (kit, kit_df) in kits.items():
@@ -202,9 +224,7 @@ class OligoMuxForm(MuxPrepWorkflowStep):
                 ),
                 expand_mux_=True,
             )
-            pooling_table = pooling_table[
-                pooling_table["mux_type"].isin([C.MUXType.TENX_OLIGO, C.MUXType.TENX_ABC_HASH])
-            ]
+            pooling_table = pooling_table[pooling_table["mux_type"].isin(C.MUXType.oligo_types())]
             pooling_table["mux_read"] = parsing.map_columns(pooling_table, df, ["sample_name", "sample_pool"], "read")
             pooling_table["mux_barcode"] = parsing.map_columns(pooling_table, df, ["sample_name", "sample_pool"], "barcode")
             pooling_table["mux_pattern"] = parsing.map_columns(pooling_table, df, ["sample_name", "sample_pool"], "pattern")

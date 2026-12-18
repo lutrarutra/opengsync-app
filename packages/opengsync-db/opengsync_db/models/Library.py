@@ -464,7 +464,7 @@ class Library(Base):
         ]:
             return True
         
-        if self.mux_type == MUXType.TENX_ON_CHIP and self.type in [
+        if self.mux_type.is_on_chip and self.type in [
             LibraryType.TENX_SC_GEX_3PRIME,
             LibraryType.TENX_SC_GEX_5PRIME,
         ]:
@@ -475,7 +475,7 @@ class Library(Base):
         ]:
             return True
 
-        if self.mux_type == MUXType.TENX_ABC_HASH and self.type in [
+        if self.mux_type.is_abc_hash and self.type in [
             LibraryType.TENX_ANTIBODY_CAPTURE,
         ]:
             return True

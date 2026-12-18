@@ -418,34 +418,18 @@ def render_library_table_mux_table(
     if library.mux_type is None:
         raise exc.BadRequestException("Library is not multiplexed.")
 
-    mux_data: dict[str, list] = {
-        "sample_name": [],
-        "barcode": [],
-    }
-    oligo = library.mux_type == C.MUXType.TENX_OLIGO
-    if oligo:
-        mux_data["read"] = []
-        mux_data["pattern"] = []
-
-    for link in library.sample_links:
-        mux_data["sample_name"].append(link.sample.name)
-        if link.mux is not None:
-            mux_data["barcode"].append(link.mux.get("barcode"))
-            if oligo:
-                mux_data["read"].append(link.mux.get("read", ""))
-                mux_data["pattern"].append(link.mux.get("pattern", ""))
-        else:
-            mux_data["barcode"].append(None)
-            if oligo:
-                mux_data["read"].append("")
-                mux_data["pattern"].append("")
+    # The keys of the library's mux type, e.g. the on-chip barcode and the hashtag of OCM + antibody hashing
+    keys = library.mux_type.mux_columns
+    mux_data: dict[str, list] = {"sample_name": [link.sample.name for link in library.sample_links]}
+    for key in keys:
+        mux_data[key] = [(link.mux or {}).get(key) for link in library.sample_links]
 
     df = pd.DataFrame(mux_data)
-    widths = {"sample_name": 300, "barcode": 200, "read": 80, "pattern": 200}
+    widths = {"sample_name": 300, "ocm_barcode": 120, "barcode": 200, "read": 80, "pattern": 200}
     columns: list = [
         TextColumn(
             col,
-            col.replace("_", " ").title().replace("Id", "ID").replace("Cmo", "CMO"),
+            col.replace("_", " ").title().replace("Id", "ID").replace("Cmo", "CMO").replace("Ocm", "OCM"),
             widths.get(col, 100),
             max_length=1000,
         ) for col in df.columns

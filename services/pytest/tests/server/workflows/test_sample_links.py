@@ -366,6 +366,74 @@ def test_oligo_step_changes_mux(setup: Setup, run: Run):
     assert setup.samples(library)["Smpl2"] == {"barcode": "GGGGACGTACGTACG", "pattern": PATTERN, "read": "R2"}
 
 
+HASHTAG_1, HASHTAG_2 = "GTCAACTCTTTAGCG", "TGATGGCCTATTGGG"
+OCM_ABC_OLIGO_COLUMNS = ["Sample Name", "Multiplexing Pool", "OCM Barcode", "Kit", "Feature", "Sequence", "Pattern", "Read"]
+
+
+def test_ocm_abc_hashing_steps_add_sample_to_pool(setup: Setup, run: Run):
+    """On-chip + antibody hashing (TENX_OCM_ABC_HASH): the on-chip step, then the hashtag step; a hashtag is unique per
+    on-chip channel, the channel's barcode is shared by its hashed samples."""
+    mux = [
+        {"ocm_barcode": "OB1", "barcode": HASHTAG_1, "pattern": PATTERN, "read": "R2"},
+        {"ocm_barcode": "OB1", "barcode": HASHTAG_2, "pattern": PATTERN, "read": "R2"},
+    ]
+    gex = setup.library([setup.s1, setup.s2], C.LibraryType.TENX_SC_GEX_3PRIME, C.MUXType.TENX_OCM_ABC_HASH, mux, pool="PoolA")
+    abc = setup.library([setup.s1, setup.s2], C.LibraryType.TENX_ANTIBODY_CAPTURE, C.MUXType.TENX_OCM_ABC_HASH, mux, pool="PoolA")
+    run.select(gex, abc)
+
+    ocm_step = run.links(
+        [gex.id, setup.s1.id], [gex.id, setup.s2.id], [gex.id, setup.s3.id],
+        [abc.id, setup.s1.id], [abc.id, setup.s2.id], [abc.id, setup.s3.id],
+    )
+    assert ocm_step.status_code == 200, ocm_step.text
+    assert [(row["Sample Name"], row["Barcode ID"]) for row in spreadsheet_records(ocm_step)] == [
+        ("Smpl1", "OB1"), ("Smpl2", "OB1"), ("Smpl3", ""),
+    ]
+
+    oligo_step = run.post("OCMMuxForm.Submit", spreadsheet_payload(BARCODE_COLUMNS, [
+        ["Smpl1", "PoolA", "OB1"], ["Smpl2", "PoolA", "OB1"], ["Smpl3", "PoolA", "2"],
+    ]))
+    assert oligo_step.status_code == 200, oligo_step.text
+    assert [(row["Sample Name"], row["OCM Barcode"], row["Sequence"]) for row in spreadsheet_records(oligo_step)] == [
+        ("Smpl1", "OB1", HASHTAG_1), ("Smpl2", "OB1", HASHTAG_2), ("Smpl3", "OB2", ""),
+    ]
+
+    def oligo_rows(hashtags: list[str]) -> dict[str, str]:
+        return spreadsheet_payload(OCM_ABC_OLIGO_COLUMNS, [
+            [name, "PoolA", ocm, None, None, hashtag, PATTERN, "R2"]
+            for name, ocm, hashtag in zip(["Smpl1", "Smpl2", "Smpl3"], ["OB1", "OB1", "OB2"], hashtags)
+        ])
+
+    assert_form_invalid(run.post("OligoMuxForm.Submit", oligo_rows([HASHTAG_1, HASHTAG_1, HASHTAG_2])), "Definitions must be unique for each sample.")
+    # Smpl3 has Smpl1's hashtag in another channel
+    confirm = run.post("OligoMuxForm.Submit", oligo_rows([HASHTAG_1, HASHTAG_2, HASHTAG_1]))
+    assert confirm.status_code == 200, confirm.text
+    run.confirm()
+
+    for library in (gex, abc):
+        assert setup.samples(library) == {
+            "Smpl1": mux[0], "Smpl2": mux[1],
+            "Smpl3": {"ocm_barcode": "OB2", "barcode": HASHTAG_1, "pattern": PATTERN, "read": "R2"},
+        }
+
+
+def test_ocm_abc_hashing_channel_change_is_a_mux_change(setup: Setup, run: Run):
+    mux = [{"ocm_barcode": "OB1", "barcode": HASHTAG_1, "pattern": PATTERN, "read": "R2"}]
+    library = setup.library([setup.s1], C.LibraryType.TENX_SC_GEX_3PRIME, C.MUXType.TENX_OCM_ABC_HASH, mux, pool="PoolA")
+    run.select(library)
+    run.links([library.id, setup.s1.id])
+    run.post("OCMMuxForm.Submit", spreadsheet_payload(BARCODE_COLUMNS, [["Smpl1", "PoolA", "OB3"]]))
+
+    confirm = run.post("OligoMuxForm.Submit", spreadsheet_payload(OCM_ABC_OLIGO_COLUMNS, [
+        ["Smpl1", "PoolA", "OB3", None, None, HASHTAG_1, PATTERN, "R2"],
+    ]))
+    assert confirm.status_code == 200, confirm.text
+    assert "mux changed" in confirm.text
+    run.confirm()
+
+    assert setup.samples(library) == {"Smpl1": {"ocm_barcode": "OB3", "barcode": HASHTAG_1, "pattern": PATTERN, "read": "R2"}}
+
+
 def test_unmultiplexed_libraries_skip_mux_steps(setup: Setup, run: Run):
     library = setup.library([setup.s1])
     run.select(library)

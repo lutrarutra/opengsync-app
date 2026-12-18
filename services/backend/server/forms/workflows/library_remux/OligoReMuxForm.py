@@ -15,10 +15,11 @@ from ....utils import parsing
 from ....components import inputs
 from ....components.tables import (
     StaticSpreadsheet, TextColumn, DuplicateCellValue, InvalidCellValue,
-    DropdownColumn, MissingCellValue,
+    MissingCellValue,
 )
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
 from ...common import kit_columns
+from ..mux_prep.OligoMuxForm import oligo_prep_columns
 from .LibraryRemuxWorkflow import LibraryRemuxWorkflow, LibraryRemuxWorkflowStep
 
 
@@ -66,18 +67,8 @@ class OligoReMuxForm(LibraryRemuxWorkflowStep):
         description="Will copy and apply the changes to all other sample-links in sample-pool. If you don't know what you are doing, leave it as is.",
         default=True,
     )
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(
-        columns=[
-            TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
-            TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
-            kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
-            TextColumn("feature", "Feature", 150, max_length=models.Feature.name.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x)),
-            TextColumn("barcode", "Sequence", 200, max_length=models.Feature.sequence.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x, keep=[], replace_white_spaces_with="")),
-            TextColumn("pattern", "Pattern", 180, max_length=models.Feature.pattern.type.length, clean_up_fnc=lambda x: x.strip() if pd.notna(x) else None),
-            DropdownColumn("read", "Read", 80, choices=["R2", "R1"]),
-        ],
-        allow_new_rows=False,
-    )
+    # Columns are added in build(): the on-chip barcode only for hashtags within on-chip channels
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[], allow_new_rows=False)
 
     def __init__(self, workflow: LibraryRemuxWorkflow) -> None:
         super().__init__(workflow=workflow)
@@ -95,6 +86,8 @@ class OligoReMuxForm(LibraryRemuxWorkflowStep):
             {
                 "sample_id": link.sample_id,
                 "sample_name": link.sample.name,
+                # Not edited here: the on-chip channel of a hashtag (TENX_OCM_ABC_HASH)
+                "ocm_barcode_id": link.mux.get("ocm_barcode") if link.mux is not None else None,
                 "barcode": link.mux.get("barcode") if link.mux is not None else None,
                 "pattern": link.mux.get("pattern") if link.mux is not None else None,
                 "read": link.mux.get("read") if link.mux is not None else None,
@@ -105,9 +98,9 @@ class OligoReMuxForm(LibraryRemuxWorkflowStep):
         ]
         pooling_table = pd.DataFrame(
             rows,
-            columns=["sample_id", "sample_name", "barcode", "pattern", "read", "library_id", "sample_pool"],
+            columns=["sample_id", "sample_name", "ocm_barcode_id", "barcode", "pattern", "read", "library_id", "sample_pool"],
         )
-        mux_table = pooling_table[["sample_name", "sample_pool", "barcode", "pattern", "read"]].copy()
+        mux_table = pooling_table[["sample_name", "sample_pool", "ocm_barcode_id", "barcode", "pattern", "read"]].copy()
 
         pool_table = T.library_sample_pool(
             session.get_pandas(Q.pd.library_sample_pool(library.id), limit=None),
@@ -120,6 +113,8 @@ class OligoReMuxForm(LibraryRemuxWorkflowStep):
                 pool_table[col] = None
 
         form = cls(workflow=workflow)
+        for column in oligo_prep_columns(ocm=library.mux_type == C.MUXType.TENX_OCM_ABC_HASH):
+            form.spreadsheet.add_column(column)
         form.pooling_table = pooling_table
         form.library_sample_pool_table = pool_table
         form._context["library"] = library
@@ -182,9 +177,12 @@ class OligoReMuxForm(LibraryRemuxWorkflowStep):
                 )
                 kits[identifier] = (kit, kit_df)
 
+            # Hashtags within on-chip channels are unique per channel; the read-only column is the links', not posted
+            df["ocm_barcode_id"] = parsing.map_columns(df, form.pooling_table, ["sample_name", "sample_pool"], "ocm_barcode_id")
+            pool_columns = ["sample_pool", "ocm_barcode_id"]
             duplicate_oligo = (
-                (df.duplicated(subset=["sample_pool", "barcode", "pattern", "read"], keep=False) & custom_feature)
-                | (df.duplicated(subset=["sample_pool", "kit", "feature"], keep=False) & kit_feature)
+                (df.duplicated(subset=pool_columns + ["barcode", "pattern", "read"], keep=False) & custom_feature)
+                | (df.duplicated(subset=pool_columns + ["kit", "feature"], keep=False) & kit_feature)
             )
 
             for identifier, (kit, kit_df) in kits.items():

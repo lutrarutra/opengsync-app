@@ -7,13 +7,19 @@ from opengsync_db import categories as C, models, SyncSession, queries as Q
 
 from opengsync_db.core.blueprints import pd_transforms as T
 
-from ....core import dependencies
+from ....core import dependencies, exceptions as exc
 from ....utils import parsing
 from ....components import inputs
 from ....components.tables import TextColumn, DuplicateCellValue, InvalidCellValue
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
 from .MuxPrepWorkflow import MuxPrepWorkflow, MuxPrepWorkflowStep
-from .FlexMuxForm import FlexMuxForm, _mux_barcode
+
+
+def _ocm_barcode(mux, mux_type: C.MUXType) -> str | None:
+    """The on-chip barcode of a link: 'barcode', or 'ocm_barcode' with antibody hashing on top."""
+    if pd.notna(mux) and isinstance(mux, dict):
+        return mux.get(mux_type.ocm_key)  # type: ignore[arg-type]
+    return None
 
 
 def padded_ocm_barcode_id(s: int | str | None) -> str | None:
@@ -53,6 +59,22 @@ class OCMMuxForm(MuxPrepWorkflowStep):
         self.sample_table = pd.DataFrame()
 
     @staticmethod
+    def update_barcodes(session: SyncSession, sample_table: pd.DataFrame) -> None:
+        """Sets the on-chip barcode of the links, under their type's key; the other keys (e.g. a hashtag) stay."""
+        for _, row in sample_table[sample_table["mux_barcode"].notna()].iterrows():
+            link = session.first(
+                Q.links.get_sample_library_link(sample_id=int(row["sample_id"]), library_id=int(row["library_id"]))
+            )
+            if link is None:
+                raise exc.NotFoundException(
+                    f"SampleLibraryLink not found for sample_id={row['sample_id']}, library_id={row['library_id']}."
+                )
+            mux = dict(link.mux) if link.mux else {}
+            mux[C.MUXType.get(row["mux_type"]).ocm_key] = row["mux_barcode"]
+            link.mux = mux
+            session.save(link)
+
+    @staticmethod
     def is_valid_barcode(s: str | None) -> bool:
         if pd.isna(s):
             return True
@@ -67,13 +89,13 @@ class OCMMuxForm(MuxPrepWorkflowStep):
             ),
             expand_mux_=False,
         )
-        sample_table = sample_table[sample_table["mux_type"].isin([C.MUXType.TENX_ON_CHIP])]
+        sample_table = sample_table[sample_table["mux_type"].isin(C.MUXType.on_chip_types())]
         mux_table = sample_table.drop_duplicates(subset=["sample_name", "sample_pool"], keep="first")
 
         template = pd.DataFrame({
             "demux_name": mux_table["sample_name"].values,
             "sample_pool": mux_table["sample_pool"].values,
-            "barcode_id": mux_table["mux"].apply(_mux_barcode).values,
+            "barcode_id": [_ocm_barcode(mux, mux_type) for mux, mux_type in zip(mux_table["mux"], mux_table["mux_type"])],
         })
 
         form = cls(workflow=workflow)
@@ -110,7 +132,10 @@ class OCMMuxForm(MuxPrepWorkflowStep):
             session: SyncSession = Depends(dependencies.db_session),
         ) -> Response:
             df = form.spreadsheet.data
-            duplicate_barcode = df.duplicated(subset=["sample_pool", "barcode_id"], keep=False)
+            # Hashed samples in an on-chip channel (TENX_OCM_ABC_HASH) share its barcode
+            pool_mux_types = dict(zip(form.sample_table["sample_pool"], form.sample_table["mux_type"]))
+            unique_barcode = df["sample_pool"].map(lambda pool: pool_mux_types.get(pool) != C.MUXType.TENX_OCM_ABC_HASH)
+            duplicate_barcode = df.duplicated(subset=["sample_pool", "barcode_id"], keep=False) & unique_barcode
             known_samples = set(form.sample_table["sample_name"].values)
 
             for idx, row in df.iterrows():
@@ -136,6 +161,6 @@ class OCMMuxForm(MuxPrepWorkflowStep):
             sample_table["mux_barcode"] = parsing.map_columns(
                 sample_table, mapped, ["sample_name", "sample_pool"], "barcode_id"
             )
-            FlexMuxForm.update_barcodes(session, sample_table)
+            OCMMuxForm.update_barcodes(session, sample_table)
             return form.workflow.complete_to_lab_prep()
         return route

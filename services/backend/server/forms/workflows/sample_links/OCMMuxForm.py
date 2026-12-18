@@ -12,12 +12,19 @@ from .MuxStepForm import MuxStepForm
 
 class OCMMuxForm(MuxStepForm):
     template_path = "workflows/sample_links/ocm-mux.html"
-    mux_types = (C.MUXType.TENX_ON_CHIP,)
+    mux_types = C.MUXType.on_chip_types()
     value_columns = {"barcode_id": "mux_barcode"}
     spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.ocm_columns(), allow_new_rows=False)
 
+    def link_column(self, column: str, row: pd.Series) -> str:
+        # 'mux_ocm_barcode' when the hashtag is 'mux_barcode' (TENX_OCM_ABC_HASH)
+        return f"mux_{C.MUXType.get(int(row['mux_type_id'])).ocm_key}"
+
     def validate_mux(self, df: pd.DataFrame, session: SyncSession) -> None:
-        mux_annotation.validate_ocm(self.spreadsheet, df)
+        # Hashed samples in an on-chip channel share its barcode
+        pool_mux_types = dict(zip(self.rows()["sample_pool"], self.rows()["mux_type_id"]))
+        unique = df["sample_pool"].map(lambda pool: pool_mux_types.get(pool) != C.MUXType.TENX_OCM_ABC_HASH.id)
+        mux_annotation.validate_ocm(self.spreadsheet, df, unique=unique)
 
     @htmx_route("GET")
     def Previous(cls) -> RouteFunc:

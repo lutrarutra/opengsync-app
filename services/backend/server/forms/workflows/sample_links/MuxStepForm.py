@@ -27,7 +27,15 @@ class MuxStepForm(SampleLinksWorkflowStep):
 
     def __init__(self, workflow: SampleLinksWorkflow) -> None:
         super().__init__(workflow=workflow)
+        self.setup_columns()
         self.spreadsheet.configure(csrf_token=self.csrf_token_value, post_url=self.post_url, df=self.mux_table())
+
+    def setup_columns(self) -> None:
+        """Adds columns that depend on the rows; the spreadsheet's own columns otherwise."""
+
+    def link_column(self, column: str, row: pd.Series) -> str:
+        """The ``link_table`` column of a spreadsheet column, for a row: per mux type in subclasses."""
+        return self.value_columns[column]
 
     def rows(self) -> pd.DataFrame:
         """The links of this step, indexed like ``link_table``."""
@@ -40,8 +48,8 @@ class MuxStepForm(SampleLinksWorkflowStep):
     def mux_table(self) -> pd.DataFrame:
         rows = self.display_rows(self.rows()).drop_duplicates(subset=["sample_label", "sample_pool"])
         table = pd.DataFrame({"sample_name": rows["sample_label"].values, "sample_pool": rows["sample_pool"].values})
-        for column, link_column in self.value_columns.items():
-            table[column] = rows[link_column].values
+        for column in self.value_columns:
+            table[column] = [row[self.link_column(column, row)] for _, row in rows.iterrows()]
         return table
 
     def validate_mux(self, df: pd.DataFrame, session: SyncSession) -> None:
@@ -52,9 +60,11 @@ class MuxStepForm(SampleLinksWorkflowStep):
         link_table = self.workflow.tables["link_table"].reset_index(drop=True)
         values = df.set_index(["sample_name", "sample_pool"])
         rows = self.rows()
-        for column, link_column in self.value_columns.items():
-            link_table[link_column] = link_table[link_column].astype(object)
+        for column in self.value_columns:
             for idx, row in rows.iterrows():
+                link_column = self.link_column(column, row)
+                if link_table[link_column].dtype != object:
+                    link_table[link_column] = link_table[link_column].astype(object)
                 value = values.at[(row["sample_label"], row["sample_pool"]), column]
                 link_table.at[idx, link_column] = None if pd.isna(value) else str(value)
         self.workflow.tables["link_table"] = link_table

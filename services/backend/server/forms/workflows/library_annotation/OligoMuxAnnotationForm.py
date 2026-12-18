@@ -5,6 +5,7 @@ from opengsync_db import categories as C, SyncSession
 
 from ....core import exceptions as exc, dependencies
 from ....components import inputs
+from ....utils import parsing
 from ...HTMXForm import RouteFunc, FormFunc, htmx_route
 from ...common import kit_columns, mux_annotation
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
@@ -12,11 +13,18 @@ from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotat
 class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
     workflow: LibraryAnnotationWorkflow
     template_path = "workflows/library_annotation/sas-oligo_mux_annotation.html"
-    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=mux_annotation.oligo_columns())
+    spreadsheet = inputs.spreadsheet.SpreadsheetInputField(columns=[])
 
     @classmethod
     def is_abc_hashed(cls, workflow: LibraryAnnotationWorkflow) -> bool:
-        return workflow.metadata.get("mux_type_id") == C.MUXType.TENX_ABC_HASH.id
+        """Antibody hashtags in the antibody capture library, also within on-chip channels (TENX_OCM_ABC_HASH)."""
+        mux_type_id = workflow.metadata.get("mux_type_id")
+        return mux_type_id is not None and C.MUXType.get(mux_type_id).is_abc_hash
+
+    @classmethod
+    def is_on_chip(cls, workflow: LibraryAnnotationWorkflow) -> bool:
+        """Hashtags within on-chip channels: unique per channel, whose barcodes the step before set."""
+        return workflow.metadata.get("mux_type_id") == C.MUXType.TENX_OCM_ABC_HASH.id
 
     @classmethod
     def is_applicable(cls, workflow: "LibraryAnnotationWorkflow") -> bool:
@@ -34,16 +42,21 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
         if "mux_barcode" not in df.columns:
             df["mux_barcode"] = None
 
+        if "mux_ocm_barcode" not in df.columns:
+            df["mux_ocm_barcode"] = None
+
         mux_data = {
             "sample_name": [],
             "sample_pool": [],
+            "ocm_barcode_id": [],
             "barcode": [],
             "pattern": [],
             "read": [],
         }
-        for (sample_name, sample_pool, mux_barcode, mux_pattern, mux_read), _ in df.groupby(["sample_name", "sample_pool", "mux_barcode", "mux_pattern", "mux_read"], dropna=False, sort=False):
+        for (sample_name, sample_pool, ocm_barcode, mux_barcode, mux_pattern, mux_read), _ in df.groupby(["sample_name", "sample_pool", "mux_ocm_barcode", "mux_barcode", "mux_pattern", "mux_read"], dropna=False, sort=False):
             mux_data["sample_name"].append(sample_name)
             mux_data["sample_pool"].append(sample_pool)
+            mux_data["ocm_barcode_id"].append(ocm_barcode)
             mux_data["barcode"].append(mux_barcode)
             mux_data["pattern"].append(mux_pattern)
             mux_data["read"].append(mux_read)
@@ -52,9 +65,11 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
 
     def __init__(self, workflow: LibraryAnnotationWorkflow) -> None:
         super().__init__(workflow)
+        for column in mux_annotation.oligo_columns(ocm=OligoMuxAnnotationForm.is_on_chip(workflow)):
+            self.spreadsheet.add_column(column)
         self.spreadsheet.configure(csrf_token=self.csrf_token_value, post_url=self.post_url)
         pooling_table = workflow.tables["sample_pooling_table"]
-        pooling_table = pooling_table[pooling_table["mux_type_id"].isin([C.MUXType.TENX_OLIGO.id, C.MUXType.TENX_ABC_HASH.id])]
+        pooling_table = pooling_table[pooling_table["mux_type_id"].isin([mux_type.id for mux_type in C.MUXType.oligo_types()])]
         self.spreadsheet.set_data(OligoMuxAnnotationForm.get_mux_table(pooling_table))
     
     @htmx_route("GET")
@@ -65,7 +80,7 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
             df = form.workflow.tables["sample_pooling_table"].drop_duplicates(subset=["sample_name", "sample_pool"])
             df = df.rename(columns={
                 "mux_kit": "kit", "mux_feature": "feature", "mux_barcode": "barcode",
-                "mux_pattern": "pattern", "mux_read": "read",
+                "mux_pattern": "pattern", "mux_read": "read", "mux_ocm_barcode": "ocm_barcode_id",
             })
             # Kit oligos are re-resolved from 'Kit' + 'Feature'; keep the row as the user entered it
             df.loc[df["kit"].notna(), ["barcode", "pattern", "read"]] = None
@@ -81,7 +96,14 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
             session: SyncSession = Depends(dependencies.db_session)
         ) -> Response:
             df = form.spreadsheet.data
-            custom_feature, kit_feature = mux_annotation.validate_oligo(form.spreadsheet, df, session)
+            # Within on-chip channels, a hashtag is unique per channel
+            ocm_barcodes = None
+            if OligoMuxAnnotationForm.is_on_chip(form.workflow):
+                # The read-only column is the step before's, not what was posted
+                pooling_table = form.workflow.tables["sample_pooling_table"]
+                df["ocm_barcode_id"] = parsing.map_columns(df, pooling_table, ["sample_name", "sample_pool"], "mux_ocm_barcode")
+                ocm_barcodes = "ocm_barcode_id"
+            custom_feature, kit_feature = mux_annotation.validate_oligo(form.spreadsheet, df, session, subpool_column=ocm_barcodes)
             form.assert_valid()
             
             df["custom_feature"] = custom_feature
@@ -105,7 +127,8 @@ class OligoMuxAnnotationForm(LibraryAnnotationWorkflowStep):
                 sample_pooling_table.loc[(sample_pooling_table["sample_name"] == sample_name) & (sample_pooling_table["sample_pool"] == sample_pool), "mux_feature"] = row["feature"]
 
             if OligoMuxAnnotationForm.is_abc_hashed(form.workflow):
-                sample_pooling_table["mux_type_id"] = C.MUXType.TENX_ABC_HASH.id
+                # TENX_ABC_HASH or, within on-chip channels, TENX_OCM_ABC_HASH
+                sample_pooling_table["mux_type_id"] = form.workflow.metadata["mux_type_id"]
             else:
                 sample_pooling_table["mux_type_id"] = C.MUXType.TENX_OLIGO.id
 

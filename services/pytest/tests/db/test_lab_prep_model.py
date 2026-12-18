@@ -1,7 +1,7 @@
 import pytest
 
 from opengsync_db import SyncSession, actions, models, queries as Q
-from opengsync_db.categories import LibraryStatus, MediaFileType, MUXType, SampleStatus
+from opengsync_db.categories import LibraryStatus, LibraryType, MediaFileType, MUXType, SampleStatus
 
 from .create_units import (
     create_user, create_project, create_sample, create_seq_request, create_library, create_lab_prep,
@@ -198,3 +198,50 @@ def test_lab_prep_checklist_libraries_pooled_without_pool(session: SyncSession, 
     session.refresh(lab_prep)
 
     assert lab_prep.get_checklist()["libraries_pooled"] is pooled
+
+
+@pytest.mark.parametrize("mux, oligo_annotated, on_chip_annotated", [
+    (None, False, False),
+    ({"ocm_barcode": "OB1"}, False, True),
+    ({"barcode": "ACGT", "pattern": "5P(BC)", "read": "R2"}, True, False),
+    # A plain on-chip library's key does not count for the on-chip level of OCM + antibody hashing
+    ({"barcode": "OB1"}, False, False),
+    ({"ocm_barcode": "OB1", "barcode": "ACGT", "pattern": "5P(BC)", "read": "R2"}, True, True),
+])
+def test_lab_prep_checklist_ocm_abc_hashing_needs_both_levels(
+    session: SyncSession, mux: dict | None, oligo_annotated: bool, on_chip_annotated: bool,
+):
+    user = create_user(session)
+    project = create_project(session, user)
+    seq_request = create_seq_request(session, user)
+    lab_prep = create_lab_prep(session, user)
+
+    library = _add_library(session, user, seq_request, lab_prep, mux_type=MUXType.TENX_OCM_ABC_HASH)
+    actions.link_sample_library(session, sample_id=create_sample(session, user, project).id, library_id=library.id, mux=mux)
+    session.refresh(lab_prep)
+
+    checklist = lab_prep.get_checklist()
+    # Both the oligo and the on-chip mux prep steps apply to the library
+    assert checklist["oligo_mux_required"] is True
+    assert checklist["on_chip_mux_required"] is True
+    assert checklist["flex_mux_required"] is False
+    assert checklist["oligo_mux_annotated"] is oligo_annotated
+    assert checklist["on_chip_mux_annotated"] is on_chip_annotated
+    assert checklist["oligo_mux_libraries_annotations_missing"] == (set() if oligo_annotated else {library.name})
+    assert checklist["on_chip_mux_libraries_annotations_missing"] == (set() if on_chip_annotated else {library.name})
+    # The prep table is asked for once the samples are multiplexed on both levels
+    assert checklist["prep_table_submitted"] is (False if oligo_annotated and on_chip_annotated else None)
+
+
+@pytest.mark.parametrize("library_type, expected", [
+    (LibraryType.TENX_SC_GEX_3PRIME, True),
+    (LibraryType.TENX_SC_GEX_5PRIME, True),
+    (LibraryType.TENX_ANTIBODY_CAPTURE, True),
+    (LibraryType.TENX_VDJ_T, False),
+])
+def test_ocm_abc_hashing_mux_libraries(session: SyncSession, library_type: LibraryType, expected: bool):
+    user = create_user(session)
+    library = create_library(session, user, create_seq_request(session, user))
+    library.type = library_type
+    library.mux_type = MUXType.TENX_OCM_ABC_HASH
+    assert library.is_mux_library() is expected

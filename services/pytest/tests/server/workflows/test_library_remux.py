@@ -264,3 +264,63 @@ def test_oligo_invalid_submission_is_rendered_unchanged(
     submitted = [dict(zip(OLIGO_COLUMNS, [f"Smpl{i + 1}", "PoolA", *row])) for i, row in enumerate(rows)]
     assert spreadsheet_records(response) == submitted
     assert setup.mux(cmo)["Smpl1"]["barcode"] == "AAAA"
+
+
+# ── On-chip multiplexing + antibody hashing ─────────────────────────────────
+# The hashtags are edited, the on-chip channels ('ocm_barcode') stay and are shown read only.
+
+OCM_ABC_COLUMNS = ["Sample Name", "Multiplexing Pool", "OCM Barcode", "Kit", "Feature", "Sequence", "Pattern", "Read"]
+
+
+def _ocm_abc(setup: Setup, channels: list[str]) -> tuple[models.Library, models.Library]:
+    """GEX and antibody capture libraries of Smpl1, Smpl2 in the on-chip ``channels``, both hashed with AAAA."""
+    mux = [{"ocm_barcode": channel, "barcode": "AAAA", "pattern": PATTERN, "read": "R2"} for channel in channels]
+    abc = setup.library(C.LibraryType.TENX_ANTIBODY_CAPTURE, C.MUXType.TENX_OCM_ABC_HASH, [dict(m) for m in mux])
+    gex = setup.library(C.LibraryType.TENX_SC_GEX_3PRIME, C.MUXType.TENX_OCM_ABC_HASH, [dict(m) for m in mux])
+    return abc, gex
+
+
+def _ocm_abc_remux(client: TestClient, library: models.Library, token: str, channels: list[str], hashtags: list[str]):
+    rows = [[f"Smpl{i + 1}", "PoolA", channel, "", "", hashtag, PATTERN, "R2"] for i, (channel, hashtag) in enumerate(zip(channels, hashtags))]
+    payload = spreadsheet_payload(OCM_ABC_COLUMNS, rows)
+    payload["apply_to_sample_pool"] = "on"
+    return post_form(client, _url(client, "OligoReMuxForm.Submit"), payload, token=token, params=_params(library))
+
+
+def test_ocm_abc_remux_keeps_channels(client: TestClient, setup: Setup, user_token: str):
+    abc, gex = _ocm_abc(setup, ["OB1", "OB2"])
+
+    begin = get(client, _url(client, "Begin"), user_token, params=_params(abc))
+    assert begin.status_code == 200, begin.text
+    assert [(row["Sample Name"], row["OCM Barcode"], row["Sequence"]) for row in spreadsheet_records(begin)] == [
+        ("Smpl1", "OB1", "AAAA"), ("Smpl2", "OB2", "AAAA"),
+    ]
+
+    # A channel posted otherwise is not changed here
+    response = _ocm_abc_remux(client, abc, user_token, ["OB3", "OB2"], ["GGGG", "AAAA"])
+
+    assert_htmx_redirect(response, "tab=library-multiplexing-tab")
+    for library in (abc, gex):
+        assert setup.mux(library) == {
+            "Smpl1": {"ocm_barcode": "OB1", "barcode": "GGGG", "pattern": PATTERN, "read": "R2"},
+            "Smpl2": {"ocm_barcode": "OB2", "barcode": "AAAA", "pattern": PATTERN, "read": "R2"},
+        }
+
+
+def test_ocm_abc_remux_hashtag_unique_per_channel(client: TestClient, setup: Setup, user_token: str):
+    abc, _ = _ocm_abc(setup, ["OB1", "OB1"])
+
+    response = _ocm_abc_remux(client, abc, user_token, ["OB1", "OB1"], ["GGGG", "GGGG"])
+
+    assert_form_invalid(response, "Definitions must be unique for each sample.")
+
+
+def test_ocm_abc_library_mux_table_shows_both_levels(client: TestClient, setup: Setup, user_token: str):
+    abc, _ = _ocm_abc(setup, ["OB1", "OB2"])
+
+    response = get(client, client.app.url_path_for("render_library_table_mux_table", library_id=abc.id), user_token)  # type: ignore[attr-defined]
+
+    assert response.status_code == 200, response.text
+    assert [(row["Sample Name"], row["OCM Barcode"], row["Barcode"], row["Pattern"], row["Read"]) for row in spreadsheet_records(response)] == [
+        ("Smpl1", "OB1", "AAAA", PATTERN, "R2"), ("Smpl2", "OB2", "AAAA", PATTERN, "R2"),
+    ]

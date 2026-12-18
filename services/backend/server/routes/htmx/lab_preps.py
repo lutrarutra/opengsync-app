@@ -186,6 +186,7 @@ def render_lab_prep_mux_spreadsheet(
         "sample_name": [],
         "library_name": [],
         "sample_pool": [],
+        "ocm_barcode": [],
         "barcode": [],
         "pattern": [],
         "read": []
@@ -198,16 +199,14 @@ def render_lab_prep_mux_spreadsheet(
         mux_table["sample_name"].append(row["sample_name"])
         mux_table["library_name"].append(row["library_name"])
         mux_table["sample_pool"].append(row["sample_pool"])
-        if (mux := row.get("mux")) is None:
-            mux_table["barcode"].append(None)
-            mux_table["pattern"].append(None)
-            mux_table["read"].append(None)
-        else:
-            mux_table["barcode"].append(mux.get("barcode"))
-            mux_table["pattern"].append(mux.get("pattern"))
-            mux_table["read"].append(mux.get("read"))
+        mux = row.get("mux") or {}
+        for key in ("ocm_barcode", "barcode", "pattern", "read"):
+            mux_table[key].append(mux.get(key))
 
     df = pd.DataFrame(mux_table)
+    # The on-chip channel of hashtags (TENX_OCM_ABC_HASH)
+    if df["ocm_barcode"].isna().all():
+        df = df.drop(columns=["ocm_barcode"])
     if df["pattern"].isna().all():
         df = df.drop(columns=["pattern"])
     if df["read"].isna().all():
@@ -218,7 +217,7 @@ def render_lab_prep_mux_spreadsheet(
         columns.append(
             TextColumn(
                 col,
-                col.replace("_", " ").title().replace("Id", "ID").replace("Cmo", "CMO"),
+                col.replace("_", " ").title().replace("Id", "ID").replace("Cmo", "CMO").replace("Ocm", "OCM"),
                 {
                     "sample_name": 250,
                     "library_name": 300,

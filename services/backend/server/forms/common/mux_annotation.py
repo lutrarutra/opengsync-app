@@ -36,14 +36,20 @@ def ocm_columns() -> list[SpreadSheetColumn]:
     ]
 
 
-def validate_ocm(spreadsheet: SpreadsheetInputField, df: pd.DataFrame) -> None:
-    """'Barcode ID' becomes 'OB<n>', one of OB1-OB4, once per pool."""
+def validate_ocm(spreadsheet: SpreadsheetInputField, df: pd.DataFrame, unique: bool | pd.Series = True) -> None:
+    """'Barcode ID' becomes 'OB<n>', one of OB1-OB4, once per pool.
+
+    ``unique``: whether a row's barcode must be unique in its pool, per row as a Series aligned with ``df``. Not with
+    antibody hashing on top (TENX_OCM_ABC_HASH): the hashed samples of an on-chip channel share its barcode.
+    """
     def padded_barcode_id(s: str) -> str:
         number = ''.join(filter(str.isdigit, s))
         return f"OB{number}"
 
     df["barcode_id"] = df["barcode_id"].apply(lambda s: padded_barcode_id(s) if pd.notna(s) else None)
-    duplicate_annotation = df.duplicated(subset=["sample_pool", "barcode_id"], keep=False)
+    if not isinstance(unique, pd.Series):
+        unique = pd.Series(unique, index=df.index)
+    duplicate_annotation = df.duplicated(subset=["sample_pool", "barcode_id"], keep=False) & unique.astype(bool)
 
     for idx, row in df.iterrows():
         if duplicate_annotation.at[idx]:
@@ -128,10 +134,14 @@ def flex_gex_barcodes(values: pd.Series) -> pd.Series:
 
 # ── 10X oligo cell tagging (CMO/HTO/LMO) and antibody hashing ─────────
 
-def oligo_columns() -> list[SpreadSheetColumn]:
+def oligo_columns(ocm: bool = False) -> list[SpreadSheetColumn]:
+    """``ocm``: with the on-chip barcode of each sample (TENX_OCM_ABC_HASH), read only, entered in the step before."""
     return [
         TextColumn("sample_name", "Sample Name", 170, required=True, read_only=True),
         TextColumn("sample_pool", "Multiplexing Pool", 170, required=True, read_only=True),
+    ] + ([
+        TextColumn("ocm_barcode_id", "OCM Barcode", 110, read_only=True),
+    ] if ocm else []) + [
         kit_columns.feature_kit_column("kit_id", "Kit", 250, types=[C.FeatureType.CMO]),
         TextColumn("feature", "Feature", 150, max_length=models.Feature.name.type.length, clean_up_fnc=lambda x: parsing.make_alpha_numeric(x)),
         TextColumn("barcode", "Sequence", 200, max_length=models.Feature.sequence.type.length, clean_up_fnc=barcodes.clean_sequence, validation_fnc=barcodes.check_sequence),
@@ -140,12 +150,17 @@ def oligo_columns() -> list[SpreadSheetColumn]:
     ]
 
 
-def validate_oligo(spreadsheet: SpreadsheetInputField, df: pd.DataFrame, session: SyncSession) -> tuple[pd.Series, pd.Series]:
+def validate_oligo(
+    spreadsheet: SpreadsheetInputField, df: pd.DataFrame, session: SyncSession, subpool_column: str | None = None,
+) -> tuple[pd.Series, pd.Series]:
     """Each row is a kit oligo ('Kit' + 'Feature') or a custom one ('Sequence' + 'Pattern' + 'Read'), unique per pool.
 
+    ``subpool_column``: oligos are unique per pool and value of this column instead, e.g. the on-chip barcode of
+    antibody hashtags within on-chip channels (TENX_OCM_ABC_HASH).
     Adds the kit identifiers as "kit" and fills "barcode", "pattern" and "read" of kit oligos from the kit.
     Returns the masks of the custom and of the kit oligos.
     """
+    pool_columns = ["sample_pool"] + ([subpool_column] if subpool_column is not None else [])
     # Kits are selected by id, the stored tables keep their identifiers
     df["kit"] = kit_columns.identifiers_column(df, "kit_id")
     kit_feature = pd.notna(df["kit"]) & pd.notna(df["feature"])
@@ -165,8 +180,8 @@ def validate_oligo(spreadsheet: SpreadsheetInputField, df: pd.DataFrame, session
         kits[identifier] = (kit, kit_df)
 
     duplicate_oligo = (
-        (df.duplicated(subset=["sample_pool", "barcode", "pattern", "read"], keep=False) & custom_feature) |
-        (df.duplicated(subset=["sample_pool", "kit", "feature"], keep=False) & kit_feature)
+        (df.duplicated(subset=pool_columns + ["barcode", "pattern", "read"], keep=False) & custom_feature) |
+        (df.duplicated(subset=pool_columns + ["kit", "feature"], keep=False) & kit_feature)
     )
 
     for identifier, (kit, kit_df) in kits.items():

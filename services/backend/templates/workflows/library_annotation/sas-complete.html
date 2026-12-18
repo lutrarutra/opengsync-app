@@ -252,7 +252,8 @@
                                 <th scope="col" class="col-1">Sample Name</th>
                                 <th scope="col" class="col-3">Library Name</th>
                                 <th scope="col" class="col-1">Sample Pool</th>
-                                {% if mux_type in [C.MUXType.TENX_OLIGO, C.MUXType.TENX_ABC_HASH] %}
+                                {% if mux_type.is_oligo %}
+                                {% if mux_type.is_on_chip %}<th scope="col" class="col-1">OCM Barcode</th>{% endif %}
                                 <th scope="col" class="col-2">Kit</th>
                                 <th scope="col" class="col-1">Feature</th>
                                 <th scope="col" class="col-1">Sequence</th>
@@ -264,12 +265,13 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% if mux_type in [C.MUXType.TENX_OLIGO, C.MUXType.TENX_ABC_HASH] %}
+                            {% if mux_type.is_oligo %}
                             {% for (sample_name, sample_pool, mux_barcode, mux_pattern, mux_read, mux_kit, mux_feature), _df in sample_pooling_table.groupby(["sample_name", "sample_pool", "mux_barcode", "mux_pattern", "mux_read", "mux_kit", "mux_feature"], dropna=False) %}
                             <tr>
                                 <th scope="row">{{ sample_name }}</th>
                                 <td>{% for _, row in _df.iterrows() %}<span class="badge" >{{ row["library_name"] }}</span> {% endfor %}</td>
                                 <td>{{ sample_pool }}</td>
+                                {% if mux_type.is_on_chip %}<td>{{ _df.iloc[0]["mux_ocm_barcode"] if notna(_df.iloc[0]["mux_ocm_barcode"]) else "" }}</td>{% endif %}
                                 <td>{{ mux_kit if notna(mux_kit) else "" }}</td>
                                 <td>{{ mux_feature if notna(mux_feature) else "" }}</td>
                                 <td>{{ mux_barcode }}</td>

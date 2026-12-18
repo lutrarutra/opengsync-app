@@ -47,6 +47,7 @@ class SamplePoolingTableRow(BaseModel):
     mux_barcode: str | None = None
     mux_pattern: str | None = None
     mux_read: str | None = None
+    mux_ocm_barcode: str | None = None
     mux_type_id: int | None = None
 
 
@@ -509,6 +510,18 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                                 "barcode": pooling_row.mux_barcode,
                                 "pattern": pooling_row.mux_pattern,
                                 "read": pooling_row.mux_read
+                            }
+                        elif pooling_row.mux_type_id == C.MUXType.TENX_OCM_ABC_HASH.id:
+                            if form.submission_type in [C.SubmissionType.POOLED_LIBRARIES, C.SubmissionType.UNPOOLED_LIBRARIES]:
+                                for field in ("mux_ocm_barcode", "mux_barcode", "mux_pattern", "mux_read"):
+                                    if getattr(pooling_row, field) is None:
+                                        logger.error(f"{form.workflow.uuid}: {field} is required for TENX_OCM_ABC_HASH mux type.")
+                                        raise exc.OpeNGSyncServerException(f"{field} is required for TENX_OCM_ABC_HASH mux type.")
+                            mux = {
+                                "ocm_barcode": pooling_row.mux_ocm_barcode,
+                                "barcode": pooling_row.mux_barcode,
+                                "pattern": pooling_row.mux_pattern,
+                                "read": pooling_row.mux_read,
                             }
                         elif pooling_row.mux_type_id == C.MUXType.PARSE_WELLS.id:
                             mux = { "barcode": pooling_row.mux_barcode }

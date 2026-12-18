@@ -82,7 +82,8 @@ class LibraryRemuxWorkflow(HTMXWorkflow):
                     form = wf.FlexReMuxForm.build(workflow, session)
                 case MUXType.TENX_OLIGO:
                     form = wf.OligoReMuxForm.build(workflow, session)
-                case MUXType.TENX_ABC_HASH:
+                case MUXType.TENX_ABC_HASH | MUXType.TENX_OCM_ABC_HASH:
+                    # Hashtags only: the on-chip channels are edited in the lab prep and the sample links
                     form = wf.OligoReMuxForm.build(workflow, session)
                 case _:
                     raise exc.BadRequestException()

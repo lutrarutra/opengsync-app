@@ -31,8 +31,9 @@ def test_raw_10x_3p_abc_hashing_annotation(
         optional_assays__antibody_capture="on",
         optional_assays__antibody_capture_kit="TotalSeq-A",
         optional_assays__antibody_multiplexing="on",
-        additional_services__ocm_multiplexing="on",
-    )  # cannot combine antibody hashing and on-chip multiplexing
+        additional_services__oligo_multiplexing="on",
+        additional_services__oligo_multiplexing_kit="TotalSeq-A",
+    )  # cannot combine antibody hashing and oligo cell tagging (on-chip multiplexing it can: test_raw_10x_3p_ocm_abc_hashing)
     wf.service(
         C.ServiceType.TENX_SC_GEX_3PRIME,
         next_step="define-multiplexed-samples",

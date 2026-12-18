@@ -6,7 +6,7 @@ one multiplexing step per mux type in the new layout → confirm. Nothing is wri
 Workflow tables (kept per step in Redis):
 
 - ``library_table``: the selected libraries, one row each (library_id, library_name, sample_pool, mux_type_id, ...)
-- ``original_links``: their links when they were selected, with the mux values (mux_barcode, mux_pattern, mux_read)
+- ``original_links``: their links when they were selected, with the mux values (MUX_COLUMNS)
 - ``link_table``: the new layout, one row per link. ``sample_id`` is empty for new samples, which are identified by
   their name. ``sample_key`` identifies a sample ("id:<id>" or "new:<name>") and ``sample_label`` names it uniquely.
 - ``new_sample_table``: one row per new sample name (project_id, organism_id/organism_name, ``_attr_*`` attributes).
@@ -28,7 +28,8 @@ from .. import sample_links as wf
 
 EXPIRED = "This sample link edit has expired. Please start again."
 
-MUX_COLUMNS = ["mux_barcode", "mux_pattern", "mux_read"]
+# The keys of the link muxes, prefixed: 'ocm_barcode' is the on-chip channel of hashtags (TENX_OCM_ABC_HASH)
+MUX_COLUMNS = ["mux_barcode", "mux_pattern", "mux_read", "mux_ocm_barcode"]
 LIBRARY_COLUMNS = ["library_name", "sample_pool", "library_type_id", "service_type_id", "mux_type_id", "status_id", "seq_request_id"]
 
 

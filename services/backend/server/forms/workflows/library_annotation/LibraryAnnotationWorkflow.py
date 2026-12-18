@@ -353,10 +353,11 @@ class LibraryAnnotationWorkflow(HTMXWorkflow):
                 else:
                     next_form = wf.CompleteSASForm(self)
             case wf.DefineMultiplexedSamplesForm:
-                if wf.OligoMuxAnnotationForm.is_applicable(self):
-                    next_form = wf.OligoMuxAnnotationForm(self)
-                elif wf.OCMAnnotationForm.is_applicable(self):
+                # On-chip before oligo: with both (OCM + antibody hashing), hashtags are unique per on-chip channel
+                if wf.OCMAnnotationForm.is_applicable(self):
                     next_form = wf.OCMAnnotationForm(self)
+                elif wf.OligoMuxAnnotationForm.is_applicable(self):
+                    next_form = wf.OligoMuxAnnotationForm(self)
                 elif wf.FlexAnnotationForm.is_applicable(self):
                     next_form = wf.FlexAnnotationForm(self)
                 elif wf.ParseMuxAnnotationForm.is_applicable(self):
@@ -480,7 +481,9 @@ class LibraryAnnotationWorkflow(HTMXWorkflow):
                 else:
                     next_form = wf.CompleteSASForm(self)
             case wf.OCMAnnotationForm:
-                if wf.FlexAnnotationForm.is_applicable(self):
+                if wf.OligoMuxAnnotationForm.is_applicable(self):
+                    next_form = wf.OligoMuxAnnotationForm(self)
+                elif wf.FlexAnnotationForm.is_applicable(self):
                     next_form = wf.FlexAnnotationForm(self)
                 elif wf.ParseMuxAnnotationForm.is_applicable(self):
                     next_form = wf.ParseMuxAnnotationForm(self)
@@ -499,10 +502,9 @@ class LibraryAnnotationWorkflow(HTMXWorkflow):
                 else:
                     next_form = wf.CompleteSASForm(self)
             case wf.OligoMuxAnnotationForm:
+                # The on-chip step, if any, came before
                 if self.submission_type == C.SubmissionType.POOLED_LIBRARIES:
                     next_form = wf.PooledLibraryAnnotationForm(self)
-                elif wf.OCMAnnotationForm.is_applicable(self):
-                    next_form = wf.OCMAnnotationForm(self)
                 elif wf.FlexAnnotationForm.is_applicable(self):
                     next_form = wf.FlexAnnotationForm(self)
                 elif wf.ParseMuxAnnotationForm.is_applicable(self):

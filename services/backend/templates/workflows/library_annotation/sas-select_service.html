@@ -62,7 +62,7 @@
                 </div>
                 <div id="step-multiplexing" class="service-step" style="display: none;">
                     <h6 class="service-step-title"><span class="service-step-number"></span>Sample Multiplexing</h6>
-                    <p class="text-muted small">Pool multiple samples into one library. Select at most one method, or none if each sample gets its own library.</p>
+                    <p class="text-muted small">Pool multiple samples into one library. Select at most one method, or none if each sample gets its own library. On-chip multiplexing and antibody-based cell hashing can be combined.</p>
                     {{ form.additional_services.oligo_multiplexing.render("mux-option") }}
                     <div id="oligo-multiplexing-sub" class="service-sub-option" style="display: none;">
                         <div class="col-6">
@@ -84,6 +84,10 @@
                             ⚠️ We will perform cell surface protein capture and multiplexing in the same library instead of preparing two separate libraries.
                             If you only require multiplexing, please select oligo-based cell tagging instead.
                         </p>
+                        <p id="ocm-abc-mux-note" class="text-warning small" style="display: none;">
+                            ⚠️ Samples are multiplexed on two levels: hashed samples are pooled in each on-chip channel. You will specify the on-chip barcode and the hashtag of each sample.
+                            Combining on-chip multiplexing with antibody-based cell hashing is not officially supported by 10X Genomics and requires custom data processing to demultiplex.
+                        </p>
                     </div>
                     {{ form.optional_assays.parse_mux.render("mux-option") }}
                 </div>
@@ -104,7 +108,7 @@
                     <div class="accordion-item">
                         <h2 class="accordion-header">
                             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#help-accordion-collapse-1" aria-expanded="false" aria-controls="help-accordion-collapse-1">
-                                <b>10X 5-prime Gene Expression + TCR + BCR + Sample Multiplexing</b>
+                                <b>10X 5-prime Gene Expression + TCR + BCR + Oligo-based Sample Multiplexing</b>
                             </button>
                         </h2>
                         <div id="help-accordion-collapse-1" class="accordion-collapse collapse collapsed" data-bs-parent="#help-accordion">
@@ -116,7 +120,7 @@
                     <div class="accordion-item">
                         <h2 class="accordion-header">
                             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#help-accordion-collapse-2" aria-expanded="false" aria-controls="help-accordion-collapse-2">
-                                <b>10X 3-prime Gene Expression + ATAC + Sample Multiplexing</b>
+                                <b>10X Multiome (Gene Expression + ATAC) + Oligo-based Sample Multiplexing</b>
                             </button>
                         </h2>
                         <div id="help-accordion-collapse-2" class="accordion-collapse collapse collapsed" data-bs-parent="#help-accordion">
@@ -128,7 +132,7 @@
                     <div class="accordion-item">
                         <h2 class="accordion-header">
                             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#help-accordion-collapse-3" aria-expanded="false" aria-controls="help-accordion-collapse-3">
-                                <b>10X 3-prime Gene Expression + Cell Surface Protein Capture + Sample Multiplexing</b>
+                                <b>10X 3-prime Gene Expression + Cell Surface Protein Capture + Oligo-based Sample Multiplexing</b>
                             </button>
                         </h2>
                         <div id="help-accordion-collapse-3" class="accordion-collapse collapse collapsed" data-bs-parent="#help-accordion">
@@ -146,6 +150,23 @@
                         <div id="help-accordion-collapse-4" class="accordion-collapse collapse collapsed" data-bs-parent="#help-accordion">
                             <div class="accordion-body">
                                 <img src="{{ url_for('static', filename='images/examples/products/gex+abc-mux.png') }}" style="width: 100%; object-fit: cover;">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#help-accordion-collapse-5" aria-expanded="false" aria-controls="help-accordion-collapse-5">
+                                <b>10X 3-prime Gene Expression + Cell Surface Protein Capture <b>with</b> On-Chip Multiplexing <b>and</b> Antibody-based Cell Hashing</b>
+                            </button>
+                        </h2>
+                        <div id="help-accordion-collapse-5" class="accordion-collapse collapse collapsed" data-bs-parent="#help-accordion">
+                            <div class="accordion-body">
+                                <p class="small">
+                                    Samples are multiplexed on two levels: hashed samples are pooled in each on-chip channel (OB1&ndash;OB4) of a GEM-X chip.
+                                    You will specify the on-chip barcode and the hashtag of each sample; a hashtag can be used once per on-chip channel.
+                                    This combination is not officially supported by 10X Genomics and requires custom data processing to demultiplex.
+                                </p>
+                                <img src="{{ url_for('static', filename='images/examples/products/gex+abc-mux+ocm.png') }}" style="width: 100%; object-fit: cover;">
                             </div>
                         </div>
                     </div>
@@ -240,6 +261,9 @@
         const MULTIOME_ID = {{ C.ServiceType.TENX_SC_MULTIOME.id }};
         const FLEX_IDS = [{% for s in C.ServiceType.get_flex_services() %}{{ s.id }}, {% endfor %}];
         const MUX_FIELDS = ["additional_services-oligo_multiplexing", "additional_services-ocm_multiplexing", "optional_assays-antibody_multiplexing", "optional_assays-parse_mux"];
+        // On-chip multiplexing and antibody hashing combine: hashtags within each on-chip channel
+        const MUX_COMBINABLE = [["additional_services-ocm_multiplexing", "optional_assays-antibody_multiplexing"]];
+        const mux_combinable = (a, b) => MUX_COMBINABLE.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
         // Elements only appear below the control that revealed them, so nothing above the user's focus moves.
         // Animated on user interaction, instant on (re-)render.
@@ -323,6 +347,7 @@
             set_field_enabled("additional_services-oligo_multiplexing_kit", oligo_checked, $("#oligo-multiplexing-sub"), animate);
             $("#multiome-mux-warning").toggle(service_id === MULTIOME_ID);
             reveal($("#antibody-multiplexing-sub"), is_checked("optional_assays-antibody_multiplexing"), animate);
+            $("#ocm-abc-mux-note").toggle(is_checked("optional_assays-antibody_multiplexing") && is_checked("additional_services-ocm_multiplexing"));
 
             // Steps, numbered in order of the visible ones
             const multiplexing = oligo || ocm || abc_mux || parse_mux;
@@ -345,7 +370,7 @@
         MUX_FIELDS.forEach(function(id) {
             $("#" + id).on("change", function() {
                 if (this.checked) {
-                    MUX_FIELDS.filter((other) => other !== id).forEach((other) => $("#" + other).prop("checked", false));
+                    MUX_FIELDS.filter((other) => other !== id && !mux_combinable(id, other)).forEach((other) => $("#" + other).prop("checked", false));
                 }
                 update_form(true);
             });
