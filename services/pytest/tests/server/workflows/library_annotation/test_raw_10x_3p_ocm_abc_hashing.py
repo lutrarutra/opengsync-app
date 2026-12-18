@@ -110,3 +110,54 @@ def test_ocm_abc_hashing_needs_antibody_capture(
         optional_assays__antibody_multiplexing="on",
         additional_services__ocm_multiplexing="on",
     )
+
+
+FEATURE_COLUMNS = ["Sample", "Kit", "Identifier", "Feature", "Sequence", "Pattern", "Read"]
+
+
+def test_ocm_abc_hashing_without_protein_features(
+    client, session: SyncSession, user, user_token,
+):
+    """With antibody hashing the protein feature list is optional: the antibody capture library may carry hashtags only."""
+    seq_request = create_seq_request(session, user, submission_type=C.SubmissionType.RAW_SAMPLES)
+    session.commit()
+
+    wf = AnnotationWorkflow(client, user_token, seq_request.id)
+    wf.begin()
+    wf.project("10X 3' OCM + ABC hashing, hashtags only")
+    wf.samples([[s, HUMAN] for s in SAMPLES])
+    wf.attributes(SAMPLES)
+    wf.service(
+        C.ServiceType.TENX_SC_GEX_3PRIME,
+        next_step="define-multiplexed-samples",
+        optional_assays__antibody_capture="on",
+        optional_assays__antibody_capture_kit="TotalSeq-A",
+        optional_assays__antibody_multiplexing="on",
+        additional_services__ocm_multiplexing="on",
+    )
+    wf.post("define-multiplexed-samples", spreadsheet(
+        ["Sample Name", "Multiplexing Pool"], [[s, "Well_1"] for s in SAMPLES],
+    ), next_step="o-c-m-annotation")
+    wf.post("o-c-m-annotation", spreadsheet(
+        OCM_COLUMNS, [[s, "Well_1", OCM[s]] for s in SAMPLES],
+    ), next_step="oligo-mux-annotation")
+    wf.post("oligo-mux-annotation", spreadsheet(
+        OLIGO_COLUMNS, [[s, "Well_1", OCM[s], "", "", HASHTAGS[s], PATTERN, "R2"] for s in SAMPLES],
+    ), next_step="feature-annotation")
+
+    # An entered feature first, then cleared again: the empty sheet replaces it
+    wf.post("feature-annotation", spreadsheet(
+        FEATURE_COLUMNS, [["", "", "", "CD45", "TCCCTTGCGATTTAC", PATTERN, "R2"]],
+    ), next_step="complete-s-a-s")
+    wf.post("feature-annotation", spreadsheet(FEATURE_COLUMNS, [[""] * len(FEATURE_COLUMNS)] * 3), next_step="complete-s-a-s")
+
+    wf.complete()
+    wf.assert_cleaned_up()
+
+    libraries = libraries_by_name(session, seq_request.id)
+    abc = f"Well_1_{L.TENX_ANTIBODY_CAPTURE.identifier}"
+    assert libraries[abc].mux_type == C.MUXType.TENX_OCM_ABC_HASH
+    assert linked_samples(libraries[abc]) == {
+        s: {"ocm_barcode": OCM[s], "barcode": HASHTAGS[s], "pattern": PATTERN, "read": "R2"} for s in SAMPLES
+    }
+    assert all(library.features == [] for library in libraries.values())

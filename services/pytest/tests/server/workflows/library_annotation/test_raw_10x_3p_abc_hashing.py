@@ -4,7 +4,7 @@ from opengsync_db import SyncSession, categories as C
 
 from ....db.create_units import create_seq_request
 from ._workflow import (
-    AnnotationWorkflow, HUMAN, libraries_by_name, linked_samples, spreadsheet,
+    AnnotationWorkflow, HUMAN, libraries_by_name, linked_samples, spreadsheet, spreadsheet_rows,
     assert_features_only_on_abc_libraries,
 )
 
@@ -53,6 +53,13 @@ def test_raw_10x_3p_abc_hashing_annotation(
         [[s, "Hash_Pool", "", "", hashtags[s], "5PNNNNNNNNNN(BC)", "R2"] for s in samples],
     ), next_step="feature-annotation")
 
+    # Protein features are optional with antibody hashing (hashtags only); here one is listed
+    wf.post("feature-annotation", spreadsheet(
+        ["Sample", "Kit", "Identifier", "Feature", "Sequence", "Pattern", "Read"], [],
+    ), next_step="complete-s-a-s")
+    # Back from the complete step to the (empty) feature sheet, then list one
+    rows = spreadsheet_rows(wf.back("feature-annotation"))
+    assert all(cell in (None, "") for row in rows for cell in row)
     wf.post("feature-annotation", spreadsheet(
         ["Sample", "Kit", "Identifier", "Feature", "Sequence", "Pattern", "Read"],
         [["Hash_Pool [new]", "", "", "CD45", "TCCCTTGCGATTTAC", "5PNNNNNNNNNN(BC)", "R2"]],

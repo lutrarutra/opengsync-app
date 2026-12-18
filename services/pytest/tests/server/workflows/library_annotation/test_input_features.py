@@ -26,6 +26,12 @@ def test_input_features(
     )
 
     columns = ["Sample", "Kit", "Identifier", "Feature", "Sequence", "Pattern", "Read"]
+    # Without antibody hashing the antibody capture library needs its protein features
+    # (with hashing they are optional: test_ocm_abc_hashing_without_protein_features)
+    for rows in ([], [[""] * len(columns)] * 3):
+        response = wf.post("feature-annotation", spreadsheet(columns, rows), status=202)
+        assert wf.rendered_step(response) == "feature-annotation"
+
     cd4 = ["", "", "", "CD4", "TGTTCCCGCTCAACT", PATTERN, "R2"]
     invalid = [
         (["", "", "", "CD3", "CTCATTGTAACTCCZ", PATTERN, "R2"], "non-DNA base in sequence"),

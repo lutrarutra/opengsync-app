@@ -30,6 +30,12 @@
                         {% endfor %}
                     </div>
                 </div>
+                {% if form.features_optional %}
+                <p class="text-muted small">
+                    The hashtags of the multiplexed samples were entered in the multiplexing step.
+                    List the protein panel features here, or submit the sheet empty if you only use hashtag antibodies.
+                </p>
+                {% endif %}
                 {{ 
                     form.spreadsheet.render(
                         target_element_id="feature_reference-form-container",

@@ -268,7 +268,8 @@ class SpreadsheetInputField(BaseInputField, Generic[_DataT]):
             return False
 
         try:
-            df = pd.DataFrame(data)
+            # No rows at all (allowed when can_be_empty): keep the columns so the result has the labels
+            df = pd.DataFrame(data) if data else pd.DataFrame(columns=range(len(col_names)))
             self.table_data = df.replace(np.nan, "").values.tolist()
         except ValueError as e:
             self._errors.append(f"Invalid input: {e}")

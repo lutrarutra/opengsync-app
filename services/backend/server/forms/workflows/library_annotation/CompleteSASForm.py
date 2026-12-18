@@ -77,6 +77,9 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
         self.barcode_table = self.workflow.tables.get("barcode_table")
         self.pool_table = self.workflow.tables.get("pool_table")
         self.feature_table = self.workflow.tables.get("feature_table")
+        if self.feature_table is not None and self.feature_table.empty:
+            # Antibody hashing without a protein panel
+            self.feature_table = None
         self.library_properties_table = self.workflow.tables.get("library_properties_table")
         self.mux_type = C.MUXType.get(self.workflow.metadata["mux_type_id"]) if self.workflow.metadata["mux_type_id"] is not None else None
         self.submission_type = C.SubmissionType.get(self.workflow.header["submission_type_id"])

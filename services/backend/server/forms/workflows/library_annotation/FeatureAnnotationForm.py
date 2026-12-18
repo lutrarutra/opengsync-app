@@ -14,6 +14,7 @@ from ...common import kit_columns
 from .LibraryAnnotationWorkflow import LibraryAnnotationWorkflow, LibraryAnnotationWorkflowStep
 
 SAMPLE_COLUMN = "Sample"
+FEATURE_TABLE_COLUMNS = ["library_name", "kit", "identifier", "feature", "sequence", "pattern", "read", "kit_id", "feature_id"]
 
 
 class FeatureAnnotationForm(LibraryAnnotationWorkflowStep):
@@ -38,6 +39,10 @@ class FeatureAnnotationForm(LibraryAnnotationWorkflowStep):
 
     def __init__(self, workflow: LibraryAnnotationWorkflow) -> None:
         super().__init__(workflow)
+        mux_type_id = self.workflow.metadata.get("mux_type_id")
+        # With antibody hashing the antibody capture library carries the hashtags; protein features are optional
+        self.features_optional = mux_type_id is not None and C.MUXType.get(mux_type_id).is_abc_hash
+        self.spreadsheet.can_be_empty = self.features_optional
         self.spreadsheet.configure(csrf_token=self.csrf_token_value, post_url=self.post_url)
         self.library_table = self.workflow.tables["library_table"]
         self.abc_libraries = self.library_table[
@@ -71,6 +76,13 @@ class FeatureAnnotationForm(LibraryAnnotationWorkflowStep):
             session: SyncSession = Depends(dependencies.db_session),
         ) -> Response:
             df = form.spreadsheet.data
+            if df.empty:
+                # Only reachable when features are optional (hashtags only, no protein panel)
+                form.workflow.tables["feature_table"] = pd.DataFrame(columns=FEATURE_TABLE_COLUMNS)
+                if (kit_table := form.workflow.tables.get("kit_table")) is not None:
+                    form.workflow.tables["kit_table"] = kit_table[kit_table["type_id"] != C.FeatureType.ANTIBODY.id]
+                return form.workflow.get_next_step(form).make_response()
+
             mentioned_abc_libraries = form.abc_libraries["sample_name"].isin(df["sample_name"])
             if pd.notna(df["sample_name"]).any() and not mentioned_abc_libraries.all():
                 unmentioned = form.abc_libraries[~mentioned_abc_libraries]["sample_name"].values.tolist()
