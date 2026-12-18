@@ -3,10 +3,11 @@ from typing import Any
 import posixpath
 
 import mimetypes
+from urllib.parse import quote
 from email.utils import formatdate
 import smtplib
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import orm
@@ -20,12 +21,14 @@ from ...core import dependencies, exceptions as exc, config, responses, template
 from ...core.mailer import Mailer
 from ...utils import parsing
 from ...utils.io import is_browser_friendly
-from ...utils import share_fs_cache, share_threads, share_zip
+from ...utils import share_fs_cache, share_readable, share_threads, share_zip
 from ...utils.shared_file_browser import SharedFileBrowser
 
 router = APIRouter(prefix="/shares", tags=["api", "shares"])
 # folder the download commands copy the share into
 DOWNLOAD_DIR = "BSF_DATA"
+# most unreadable files an error names; the rest are counted
+MAX_LISTED_FILES = 20
 # set by nginx (proxy_set_header) when it can stream zips with mod_zip; a client-sent value is overwritten
 ZIP_SUPPORT_HEADER = "X-Archive-Support"
 access_router = APIRouter(
@@ -198,6 +201,8 @@ class ReleaseProjectDataRequest(BaseModel):
     recipients: list[str] | None = None
     mark_project_delivered: bool | None = None
     comment: str | None = None
+    # release even if some files may not be read by the download service (utils/share_readable.py)
+    allow_unreadable: bool = False
 
 
 @router.post("/add-data_path", dependencies=[Depends(dependencies.require_data_assigner)])
@@ -303,6 +308,18 @@ def release_project_data(
     if len(paths) == 0:
         raise exc.BadRequestException("No data paths associated with project to share.")
 
+    check = share_readable.check_data_paths(Path(config.settings.app_config.share_root), paths)
+    if check.unreadable:
+        logger.warning(f"Release of project {project.id}: {len(check.unreadable)} path(s) not readable by the service account: {check.unreadable[:20]}")
+        if not body.allow_unreadable:
+            listed = ", ".join(check.unreadable[:MAX_LISTED_FILES])
+            more = f" and {len(check.unreadable) - MAX_LISTED_FILES} more" if len(check.unreadable) > MAX_LISTED_FILES else ""
+            raise exc.BadRequestException(
+                f"{len(check.unreadable)} shared path(s) cannot be downloaded through a share link: the download "
+                f"service may not read them. Give them group read (chmod g+r on files, g+rx on folders) and release "
+                f"again, or pass allow_unreadable=True. Not readable: {listed}{more}"
+            )
+
     if (share_token := project.share_token) is not None and not share_token._expired:
         share_token._expired = True
         session.save(share_token)
@@ -364,7 +381,7 @@ def release_project_data(
             mark_project_delivered=body.mark_project_delivered,
         )
 
-    return {"result": "success", "recipients": recipients}
+    return {"result": "success", "recipients": recipients, "unreadable": check.unreadable, "missing": check.missing}
 
 
 def _head_response(file: Path, mimetype: str) -> Response:
@@ -477,12 +494,16 @@ def _browse(
 
     if len(paths := browser.list_contents(current_path)) == 0 and (file := browser.get_file(current_path)) is not None:
         mimetype = mimetypes.guess_type(file)[0] or "application/octet-stream"
-        return responses.file_response(
-            path=file,
-            filename=file.name,
-            content_type=mimetype,
-            disposition="inline" if is_browser_friendly(mimetype) else "attachment",
-        )
+        try:
+            return responses.file_response(
+                path=file,
+                filename=file.name,
+                content_type=mimetype,
+                disposition="inline" if is_browser_friendly(mimetype) else "attachment",
+            )
+        except exc.FileNotReadableException as e:
+            logger.warning(f"Share {share_token.uuid}: '{e.path}' is not readable by the service account; its owner should give it group read (chmod g+r)")
+            return _download_error(request, token, current_path.parent, e.detail)
     if not paths:
         _require_empty_dir(browser, current_path)
 
@@ -498,6 +519,32 @@ def _browse(
         commands=_download_commands(share_token.uuid),
         download_dir=DOWNLOAD_DIR,
         zip_available=_zip_available(request),
+    )
+
+
+def _download_error(
+    request: Request,
+    token: str,
+    folder: Path,
+    message: str,
+    files: list[str] | None = None,
+) -> Response:
+    """Files the service may not read (core/file_access.py): a page for browsers, with a link back to `folder`,
+    JSON for other clients."""
+    files = files or []
+    if "text/html" not in request.headers.get("accept", ""):
+        content: dict[str, Any] = {"detail": message}
+        if files:
+            content["files"] = files
+        return JSONResponse(content=content, status_code=403)
+    back = {"subpath": quote(folder.as_posix())} if folder != Path() else {}
+    return responses.html_response(
+        template="share/error.html",
+        status=403,
+        message=message,
+        files=files[:MAX_LISTED_FILES],
+        more_files=max(0, len(files) - MAX_LISTED_FILES),
+        back_url=responses.url_for("file_share.browse", token=token, **back),
     )
 
 
@@ -529,7 +576,15 @@ def _zip_download(
 ):
     current_path = _subpath(subpath)
     browser = SharedFileBrowser.for_share_token(Path(config.settings.app_config.share_root), share_token, redis=redis)
-    manifest = share_zip.build_manifest(browser, current_path if current_path != Path() else None)
+    try:
+        manifest = share_zip.build_manifest(browser, current_path if current_path != Path() else None)
+    except share_zip.UnreadableFilesError as e:
+        logger.warning(f"Share zip {share_token.uuid} '{current_path}': {e}; their owners should give them group read (chmod g+r)")
+        message = (
+            f"The .zip cannot be created: the file permissions of {len(e.rels)} shared path(s) in it do not let the "
+            f"download service read them. {exc.FIX_PERMISSIONS_HINT}"
+        )
+        return _download_error(request, share_token.uuid, current_path, message, files=[rel.as_posix() for rel in e.rels])
     if manifest is None:
         raise exc.NotFoundException(f"Nothing to download: {current_path}")
 

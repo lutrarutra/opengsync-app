@@ -1,5 +1,6 @@
 import json
 import smtplib
+from pathlib import Path
 
 from fastapi import Depends
 from loguru import logger
@@ -10,7 +11,7 @@ from opengsync_db.transitions import run_operation, release as release_ops
 
 from ...core import dependencies, config, responses, exceptions as exc, redis as rds
 from ...core.mailer import Mailer
-from ...utils import parsing, share_fs_cache
+from ...utils import parsing, share_fs_cache, share_readable
 from ...components import inputs
 from ..HTMXForm import HTMXForm, RouteFunc, FormFunc, htmx_route
 
@@ -23,6 +24,8 @@ TIME_VALID_CHOICES = [
     (60 * 24 * 30, "1 Month"),
 ]
 DEFAULT_TIME_VALID_MIN = TIME_VALID_CHOICES[3][0]
+# most unreadable or missing shared paths the check names; the rest are counted
+MAX_LISTED_PATHS = 50
 
 
 class ShareProjectDataAction(HTMXForm):
@@ -51,6 +54,7 @@ class ShareProjectDataAction(HTMXForm):
         self.recipient_emails: list[str] = []
         self._context["project"] = project
         self.post_url = responses.url_for(f"{self.__class__.__name__}.Submit", project_id=project.id)
+        self.check_url = responses.url_for(f"{self.__class__.__name__}.Check", project_id=project.id)
 
     @classmethod
     def Init(cls) -> FormFunc:
@@ -117,6 +121,24 @@ class ShareProjectDataAction(HTMXForm):
             if access_level < C.AccessLevel.WRITE:
                 raise exc.NoPermissionsException()
             return form.make_response()
+        return route
+
+    # Loaded by the form once it is open: opening each shared path is a round trip to the storage server
+    @htmx_route("GET", "/{project_id}/share-data/check")
+    def Check(cls) -> RouteFunc:
+        def route(
+            form: "ShareProjectDataAction" = Depends(ShareProjectDataAction.Init()),
+            _: models.User = Depends(dependencies.require_data_assigner),
+            access_level: C.AccessLevel = Depends(dependencies.project_permissions),
+        ):
+            if access_level < C.AccessLevel.WRITE:
+                raise exc.NoPermissionsException()
+            check = share_readable.check_data_paths(Path(config.settings.app_config.share_root), form.paths)
+            return responses.html_response(
+                template="workflows/share/share-data-check.html",
+                check=check,
+                max_listed=MAX_LISTED_PATHS,
+            )
         return route
 
     @htmx_route("POST", "/{project_id}/share-data")

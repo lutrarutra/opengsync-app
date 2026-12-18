@@ -25,6 +25,7 @@ app.exception_handler(exc.FormValidationException)(exc.FormValidationException.H
 app.exception_handler(exc.UserAccountSuspendedException)(exc.UserAccountSuspendedException.Handler)
 app.exception_handler(exc.NoPermissionsException)(exc.NoPermissionsException.Handler)
 app.exception_handler(exc.TooManyRequestsException)(exc.TooManyRequestsException.Handler)
+app.exception_handler(exc.FileNotReadableException)(exc.FileNotReadableException.Handler)
 app.exception_handler(db_exc.NotFoundException)(exc.NotFoundException.Handler)
 app.exception_handler(exc.NotFoundException)(exc.NotFoundException.Handler)
 

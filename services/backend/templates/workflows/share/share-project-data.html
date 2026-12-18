@@ -22,6 +22,12 @@
         </ul>
         <div class="tab-content ba">
             <div class="tab-pane fade show active" id="share_project_data-form-tab" role="tabpanel" tabindex="0">
+                <div id="share_project_data-check" class="pt-3" hx-get="{{ form.check_url }}" hx-trigger="load" hx-swap="innerHTML">
+                    <div class="text-muted small">
+                        <span class="spinner-border spinner-border-sm" role="status"></span>
+                        Checking that the shared paths can be downloaded…
+                    </div>
+                </div>
                 <div class="row pb-2 pt-3">
                     <div style="display: flex; gap: 10px;" class="col-6">
                         {{ form.send_to_owner.render() }} {{ project.owner.email }}
@@ -118,6 +124,10 @@
     <script>
 
         $("#submit-select_users-form-btn").off("click").on("click", function() {
+            const unreadable = parseInt($("#share_project_data-check [data-unreadable]").data("unreadable") || 0);
+            if (unreadable > 0 && !confirm(`${unreadable} shared path(s) cannot be downloaded (see the form). Share anyway?`)) {
+                return;
+            }
             const selected_recipient_emails = [];
             $(".recipient-row.selected").each(function() {
                 selected_recipient_emails.push($(this).data("email"));

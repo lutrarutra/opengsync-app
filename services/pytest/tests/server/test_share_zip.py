@@ -211,18 +211,34 @@ def test_folder_zip_must_be_a_shared_folder_with_files(client: TestClient, zip_s
     assert "x-archive-files" not in response.headers
 
 
-def test_folder_above_a_shared_path_is_refused(client: TestClient, session: SyncSession, user: models.User, share_root: Path):
-    """Browse may open the folders above a shared path to navigate; a zip may not start there. nginx turns
-    `deep/shared/%2e%2e` into `deep` before the app sees it, so this is reachable from a URL."""
-    (share_root / "deep" / "shared").mkdir(parents=True)
-    (share_root / "deep" / "shared" / "x.txt").write_text("x")
+def test_folder_above_a_shared_path_zips_only_the_shared_paths_below_it(client: TestClient, session: SyncSession, user: models.User, share_root: Path):
+    """Browse lists the folders above a shared path, with a .zip link each. Their zip holds only the shared paths
+    below them, never a sibling. nginx turns `deep/shared/%2e%2e` into `deep` before the app sees it, so a URL
+    reaches this too."""
+    (share_root / "deep" / "a" / "shared").mkdir(parents=True)
+    (share_root / "deep" / "a" / "shared" / "x.txt").write_text("x")
+    (share_root / "deep" / "a" / "sibling.txt").write_text("sibling")
+    (share_root / "deep" / "b").mkdir()
+    (share_root / "deep" / "b" / "y.txt").write_text("y")
+    (share_root / "deep" / "b" / "inner").mkdir()
+    (share_root / "deep" / "b" / "inner" / "z.txt").write_text("z")
     (share_root / "deep" / "sibling.txt").write_text("sibling")
-    token = session.save(Q.share_token.create(owner=user, time_valid_min=60, paths=["deep/shared"]), flush=True)
+    # deep/b/inner lies in deep/b: listed once
+    token = session.save(Q.share_token.create(owner=user, time_valid_min=60, paths=["deep/a/shared", "deep/b", "deep/b/inner"]), flush=True)
     session.commit()
-    assert client.get(f"/api/shares/browse/{token.uuid}/deep").status_code == 200  # control: browse allows it
+
+    browse = client.get(f"/api/shares/browse/{token.uuid}/deep", headers=ZIP_HEADERS)
+    assert f"/api/shares/zip/{token.uuid}/deep/a\"" in browse.text  # the .zip link of a parent folder
+
     response = client.get(f"/api/shares/zip/{token.uuid}/deep", headers=ZIP_HEADERS)
-    assert response.status_code == 404
-    assert "x-archive-files" not in response.headers
+    assert response.status_code == 200, response.text
+    assert response.headers["content-disposition"] == 'attachment; filename="deep.zip"'
+    names = [name for _, name in assert_list_invariants(response.text, share_root, ["deep/a/shared", "deep/b"])]
+    assert names == ["deep/a/shared/x.txt", "deep/b/inner/z.txt", "deep/b/y.txt"]
+    assert "sibling" not in response.text
+
+    nested = client.get(f"/api/shares/zip/{token.uuid}/deep/a", headers=ZIP_HEADERS)
+    assert [name for _, name in assert_list_invariants(nested.text, share_root, ["deep/a/shared"])] == ["a/shared/x.txt"]
 
 
 def _dependency_calls(dependant):

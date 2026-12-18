@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <title>Download not possible</title>
+        <style>
+            body { font-family: Arial, sans-serif; margin: 0; padding: 20px; max-width: 900px; }
+            a { text-decoration: none; color: #0066cc; }
+            a:hover { text-decoration: underline; }
+            .message { border: 1px solid #e0b4b4; background: #fff6f6; color: #9f3a38; border-radius: 4px; padding: 12px 16px; }
+            ul { margin: 8px 0 0 0; padding-left: 20px; }
+            code { word-break: break-all; }
+        </style>
+    </head>
+    <body>
+        <h1>Download not possible</h1>
+        <div class="message">
+            <p style="margin: 0;">{{ message }}</p>
+            {% if files %}
+            <ul>
+                {% for file in files %}
+                <li><code>{{ file }}</code></li>
+                {% endfor %}
+                {% if more_files %}
+                <li>and {{ more_files }} more</li>
+                {% endif %}
+            </ul>
+            {% endif %}
+        </div>
+        {% if back_url %}
+        <p><a href="{{ back_url }}">&larr; Back to the folder</a></p>
+        {% endif %}
+    </body>
+</html>

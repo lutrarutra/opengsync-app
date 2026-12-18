@@ -10,6 +10,10 @@ never reads file contents.
 A file is listed only if a single download of it would be served (`SharedFileBrowser.get_file`), and its
 real path is re-checked here without the Redis or worker caches (each folder is resolved once per zip): nginx
 follows symlinks, so this is the last check before nginx reads the file. Every line is validated again before the list is returned.
+
+The paths the zip starts from (the shared paths, or the requested folder) are opened once (core/file_access.py): one
+the service may not read would break the download partway, so it refuses the whole zip up front
+(`UnreadableFilesError`). Files below them are not opened, so an unreadable file further down still breaks the zip.
 """
 import hashlib
 import os
@@ -22,7 +26,7 @@ from urllib.parse import unquote
 
 from loguru import logger
 
-from ..core import config, responses
+from ..core import config, file_access, responses
 from .shared_file_browser import SharedFileBrowser
 
 # bump when the list format changes, so old ETags never match
@@ -33,6 +37,13 @@ LOCATION_PREFIX = "/nginx-share/"
 _UNSAFE_NAME_CHARS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029\\:]")
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]")
 _LINE = re.compile(r"(?P<crc>-|0) (?P<size>\d+) (?P<location>\S+) (?P<name>.+)")
+
+
+class UnreadableFilesError(Exception):
+    """Paths the zip starts from that the service may not read (share-root relative, sorted)."""
+    def __init__(self, rels: list[Path]):
+        self.rels = rels
+        super().__init__(f"{len(rels)} file(s) not readable: {', '.join(rel.as_posix() for rel in rels[:5])}")
 
 
 @dataclass(frozen=True)
@@ -83,13 +94,23 @@ def _shared_rels(browser: SharedFileBrowser) -> list[Path]:
 
 def _start_points(browser: SharedFileBrowser, subpath: Path | None) -> list[tuple[Path, str]]:
     """(share-root relative path to walk, its name in the zip). The whole share: every shared path, named by its
-    basename, with " (2)", " (3)", … for repeated basenames. A folder: that folder only."""
+    basename, with " (2)", " (3)", … for repeated basenames. A folder at or below a shared path: that folder. A
+    folder above shared paths, which browse lists to navigate down: only the shared paths below it, each named by
+    its path from that folder, so nothing beside them is ever walked."""
     if subpath is not None:
-        # at or below a shared path: is_safe also accepts the folders above one, which browse needs to navigate
-        within_share = any(subpath.is_relative_to(rel) for rel in _shared_rels(browser))
-        if _has_traversal(subpath) or not within_share or not browser.is_safe(subpath) or not (browser.root_dir / subpath).is_dir():
+        if _has_traversal(subpath) or not subpath.parts or not browser.is_safe(subpath) or not (browser.root_dir / subpath).is_dir():
             return []
-        return [(subpath, subpath.name)]
+        rels = _shared_rels(browser)
+        if any(subpath.is_relative_to(rel) for rel in rels):
+            return [(subpath, subpath.name)]
+        below = [rel for rel in rels if rel.is_relative_to(subpath)]
+        # a shared path inside another one is already in the zip through that one
+        below = [rel for rel in below if not any(rel != other and rel.is_relative_to(other) for other in below)]
+        return [
+            (rel, (Path(subpath.name) / rel.relative_to(subpath)).as_posix())
+            for rel in below
+            if browser.is_safe(rel)
+        ]
 
     starts: list[tuple[Path, str]] = []
     taken: set[str] = set()
@@ -154,11 +175,15 @@ def validate_body(body: str) -> None:
 
 
 def build_manifest(browser: SharedFileBrowser, subpath: Path | None = None) -> ZipManifest | None:
-    """The mod_zip file list for the whole share (`subpath` None) or one shared folder; None when there is
-    nothing to download or `subpath` is not a shared folder."""
+    """The mod_zip file list for the whole share (`subpath` None) or one folder of it; None when there is
+    nothing to download or `subpath` is not a folder of the share. Raises UnreadableFilesError if a path the
+    zip starts from may not be read."""
     entries: list[tuple[str, str, int]] = []  # (name, line, mtime_ns)
     real_dirs: dict[str, str] = {}
-    for start, prefix in _start_points(browser, subpath):
+    starts = _start_points(browser, subpath)
+    if refused := file_access.denied([browser.root_dir / start for start, _ in starts]):
+        raise UnreadableFilesError(sorted(path.relative_to(browser.root_dir) for path in refused))
+    for start, prefix in starts:
         for rel, is_dir in browser.walk_contents(start):
             rest = rel.relative_to(start).as_posix()
             name = prefix if rest == "." else f"{prefix}/{rest}"
@@ -171,6 +196,10 @@ def build_manifest(browser: SharedFileBrowser, subpath: Path | None = None) -> Z
             elif (file := _file_entry(browser, rel, real_dirs)) is not None:
                 size, mtime_ns, location = file
                 entries.append((name, f"- {size} {location} {name}", mtime_ns))
+
+    # a folder shared twice (a shared path inside another, or a symlinked folder) would repeat names
+    seen: set[str] = set()
+    entries = [entry for entry in entries if not (entry[0] in seen or seen.add(entry[0]))]
 
     files = [(name, line, mtime_ns) for name, line, mtime_ns in entries if not name.endswith("/")]
     if not files:

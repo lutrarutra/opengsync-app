@@ -520,7 +520,9 @@ So `.ngsignore` and the other checks always run before nginx sees the request. D
 - Names that an extractor could misread are skipped and logged. These are names with line breaks or other control characters, `\`, `:`, or `..` components.
 - Every line is validated once more before the list is returned.
 - The whole share: each shared path becomes a top-level folder in the zip, named after its basename. Repeated names get ` (2)`, ` (3)`, … added. The zip is named `BSF_DATA.zip`.
-- A folder: it must be at or below a shared path. The zip is named `<folder>.zip`, and the names inside start with the folder's name.
+- A folder at or below a shared path: the zip is named `<folder>.zip`, and the names inside start with the folder's name.
+- A folder above shared paths (the parent folders browse lists for navigation, each with its own **.zip** link): the zip holds only the shared paths below it, named by their path from that folder. For example, the zip of `BSF_SAMPLES_10X` holds `BSF_SAMPLES_10X/BSF_1160_H35LMDRX2/…/POOL1/…` and nothing beside it. A shared path inside another shared path is listed once.
+- The paths the zip starts from (the shared paths, or the requested folder) are opened once before the walk (see [Unreadable files](#unreadable-files)). If the service may not read one of them, the zip is refused with a page that names it. Files below them are not opened: an unreadable file further down makes mod_zip break off the download at that file.
 - Folder symlinks are followed, as WebDAV does, so a folder reachable twice is in the zip twice. A link back to a folder on its own path is not followed.
 
 **Identity:** the list is sorted. The `ETag` is a hash of the list and each file's mtime, and `Last-Modified` is the newest mtime. Unchanged files therefore always give the same zip bytes and the same `ETag`.
@@ -529,6 +531,20 @@ So `.ngsignore` and the other checks always run before nginx sees the request. D
 - **No resume.** mod_zip supports `Range` only when every file's CRC-32 is in the list. Without CRCs, an interrupted download starts again from zero. For very large shares, point people to Rclone.
 - **Changes during a download.** A file that changes size or disappears while it is being streamed leaves a broken entry, or aborts the download.
 - **mod_zip version.** The module is pinned to a commit after release 1.3.0. In 1.3.0, a dynamically loaded mod_zip runs before nginx reads file contents into memory, so every CRC in the zip is 0 and extractors report the files as corrupt. That release also answers `HEAD` with an empty reply.
+
+### Unreadable files
+
+On the production host the share folders are an **sshfs** mount (`/etc/fstab`, `allow_other` without `default_permissions`). The docker host checks no permissions: every open runs on the storage server as the service account `bsf`. The owners shown locally are fake (every file shows as `bsf:lab_bsf`), and `access()` is not forwarded. So `ls -l`, `stat` and `os.access` cannot tell whether a file can be served. A file that `bsf` may not read, for example a mode `600` file owned by a personal account, reaches nginx and comes back as nginx's bare **403**.
+
+The only reliable test is to open the file, which is what `core/file_access.py` does. It is used in three places:
+
+- **Single downloads** (browse, rclone, WebDAV `GET`, the Data tab): `responses.file_response` and `accel_redirect_response` open the file before handing it to nginx. If that is refused, a browser gets a page saying that the file cannot be downloaded and to tell the facility, with a link back to the folder. Other clients get the same message as JSON (`detail`), status 403. Each refusal is logged as a warning with the full path. This costs one round trip to the storage server per download.
+- **Zip downloads**: see [Zip downloads](#zip-downloads).
+- **Releasing data**: `utils/share_readable.py` opens each shared path (the project's data paths, nested ones removed) once. Their contents are not walked, so a release costs one round trip per path. A readable folder can still hold files that are not readable; those show up on download.
+  - **Share Data** form: the check runs when the form opens and lists the unreadable shared paths and those that do not exist. Submitting with unreadable paths asks for confirmation.
+  - **API `release_project_data`**: refused with 400 and the list of unreadable paths, unless `allow_unreadable=True` is passed. The response lists `unreadable` and `missing` paths.
+
+To fix a file, its owner gives it group read on the storage server: `chmod g+r` on files, `chmod g+rx` on folders. Default ACLs on the share folders make new files readable, but files that are moved in, copied with their mode kept (`cp -p`, `rsync -a`, `tar -xp`) or `chmod 600`ed later still need it.
 
 ## Caching
 
@@ -644,6 +660,7 @@ Notes on `release_project_data`:
 - **The response does not include the token.** Find it in the email or on the **Share Tokens** page (`/share_tokens`).
 - **Recipients:** with `recipients=None`, the email goes to every address on the Share tab of the project's latest sequencing request.
 - **`internal_access=True`** adds instructions for internal users, rendered from `personalization.internal_share_template`, showing the host paths.
+- **Unreadable paths:** the release is refused (400, naming them) if the download service may not read some of the shared paths themselves (their contents are not checked), as they could not be downloaded through the link. Fix their permissions or pass `allow_unreadable=True`. See [Unreadable files](#unreadable-files).
 - **Status changes:**
   - The project is marked **DELIVERED** if all its libraries are sequenced. `mark_project_delivered=True` forces it, and `False` never marks it.
   - The request's share emails are marked **DISPATCHED**.

@@ -245,7 +245,8 @@ class OpeNGSyncAPI:
         recipients: list[str] | None = None,
         anonymous_send: bool = False,
         mark_project_delivered: bool | None = None,
-        comment: str | None = None
+        comment: str | None = None,
+        allow_unreadable: bool = False,
     ):
         """
         Creates temporary share-token and sends the token with instructions to recipients via email.
@@ -262,6 +263,7 @@ class OpeNGSyncAPI:
             anonymous_send (bool, optional): if True, send the email anonymously. Defaults to False (owner of the API token).
             mark_project_delivered (bool | None, optional): if True, mark the project as delivered. If None, mark as delivered only if all libraries in the project are sequenced. Defaults to None.
             comment (str | None, optional): comment to include in the email. Defaults to None.
+            allow_unreadable (bool, optional): release even if some of the shared paths (the data paths themselves, not their contents) cannot be read by the download service, so cannot be downloaded through the share link. Defaults to False: the release is refused and the error names them.
         Raises:
             requests.HTTPError: if the request fails
 
@@ -275,7 +277,8 @@ class OpeNGSyncAPI:
             "time_valid_min": time_valid_min,
             "recipients": recipients,
             "anonymous_send": anonymous_send,
-            "comment": comment
+            "comment": comment,
+            "allow_unreadable": allow_unreadable,
         }
         if mark_project_delivered is not None:
             payload["mark_project_delivered"] = mark_project_delivered

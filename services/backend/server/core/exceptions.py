@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import HTTPException, status, Request, Response, exceptions as fastapi_exc
@@ -133,6 +134,25 @@ class NoPermissionsException(HTTPException):
     @staticmethod
     def Handler(request: Request, e: "NoPermissionsException") -> Response:
         return error_response(request, status.HTTP_403_FORBIDDEN, e.detail)
+
+FIX_PERMISSIONS_HINT = "Please let the sequencing facility know, so that they can fix the file permissions."
+
+
+class FileNotReadableException(HTTPException):
+    """A file to download exists but the service may not read it (core/file_access.py). Answered before nginx is
+    asked to serve it, which would only give nginx's bare 403."""
+    def __init__(self, path: str | Path, name: str | None = None):
+        self.path = Path(path)
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"'{name or self.path.name}' cannot be downloaded: its file permissions do not let the download service read it. {FIX_PERMISSIONS_HINT}",
+        )
+
+    @staticmethod
+    def Handler(request: Request, e: "FileNotReadableException") -> Response:
+        logger.warning(f"{request.method.upper()} {request.url.path}: '{e.path}' is not readable by the service account; its owner should give it group read (chmod g+r)")
+        return error_response(request, status.HTTP_403_FORBIDDEN, e.detail)
+
 
 class BadRequestException(HTTPException):
     def __init__(self, detail: str = "Bad request"):

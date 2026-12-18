@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, JSONResp
 from starlette.datastructures import URL
 from pydantic import BaseModel
 
-from . import templates, config
+from . import templates, config, file_access
 from .. import utils
 from .context import ctx
 
@@ -182,6 +182,14 @@ def x_accel_redirect(path: Path) -> str | None:
     return None
 
 
+def require_readable(path: Path, filename: str | None = None) -> None:
+    """Raises FileNotReadableException for a file the service may not open (core/file_access.py), which nginx
+    would answer with its bare 403. One open per download: a round trip to the storage server on the share mount."""
+    if file_access.permission_denied(path):
+        from . import exceptions as exc  # exceptions imports this module
+        raise exc.FileNotReadableException(path, filename)
+
+
 def accel_redirect_response(
     *,
     path: str | Path,
@@ -210,6 +218,7 @@ def accel_redirect_response(
             extra_headers=extra_headers,
         )
 
+    require_readable(path, filename)
     if filename is None:
         filename = path.name
 
@@ -280,12 +289,13 @@ def file_response(
     if not send_body:
         return Response(content=b"", media_type=media_type, headers=headers)
 
-    with open(path, "rb") as f:
-        return Response(
-            content=f.read(),
-            media_type=media_type,
-            headers=headers,
-        )
+    try:
+        with open(path, "rb") as f:
+            content = f.read()
+    except PermissionError:
+        from . import exceptions as exc  # exceptions imports this module
+        raise exc.FileNotReadableException(path, filename)
+    return Response(content=content, media_type=media_type, headers=headers)
 
 
 def bytes_response(*, data: bytes | io.BytesIO, filename: str, content_type: str | None = None, disposition: Literal["inline", "attachment"] = "attachment") -> Response:
