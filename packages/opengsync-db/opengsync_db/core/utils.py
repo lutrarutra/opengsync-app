@@ -1,5 +1,6 @@
 from typing import Any, TypeVar, Sequence
 
+import pandas as pd
 import sqlalchemy as sa
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy import sql
@@ -50,7 +51,12 @@ def map_pandas_enum_columns(dataframe: Any, columns: list[sa.ColumnElement[Any]]
         if isinstance(column.type, EnumColumn):
             name = getattr(column, "name", None)
             if name is not None and name in dataframe:
-                dataframe[name] = column.type.enum_class.map_series(dataframe[name])
+                enum_class = column.type.enum_class
+                # lenient like EnumColumn.process_result_value: unknown ids give placeholders
+                dataframe[name] = pd.Series(
+                    [enum_class.from_db(val) if pd.notna(val) else None for val in dataframe[name]],
+                    index=dataframe.index, dtype="object",
+                )
     return dataframe
 
 

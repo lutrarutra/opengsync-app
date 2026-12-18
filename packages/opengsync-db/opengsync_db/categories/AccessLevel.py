@@ -17,6 +17,12 @@ class AccessLevel(ExtendedEnum):
     READ = AccessLevelEnum(10, "Read", "👀")
     NONE = AccessLevelEnum(0, "None", "🚫")
 
+    @classmethod
+    def from_db(cls, value) -> "AccessLevel":
+        # Never a placeholder: access levels are compared by id, so an unknown level would rank above or between
+        # the known ones. They are computed in SQL from these members, not stored, so unknown ids should not occur.
+        return cls.get(value)
+
     @property
     def select_name(self) -> str:
         return self.icon

@@ -30,7 +30,8 @@ class EnumColumn(TypeDecorator, Generic[E]):
     def process_result_value(self, value: int | None, dialect) -> E | None:
         if value is None:
             return None
-        return self.enum_class.get(value)
+        # lenient: an id from a newer opengsync-db version gives a placeholder instead of raising
+        return self.enum_class.from_db(value)
 
     @property
     def python_type(self) -> type[E]:
