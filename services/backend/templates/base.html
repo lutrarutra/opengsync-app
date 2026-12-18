@@ -57,6 +57,8 @@
 <body>
     <div id="page-loader" aria-hidden="true"><div class="page-loader-bar"></div></div>
     <script src="{{ url_for('static', filename='js/page-loader.js') }}"></script>
+    {# before the page content: Timeline pages build their own cards with it; [data-hover-card] works anywhere #}
+    <script src="{{ url_for('static', filename='js/hover-card.js') }}"></script>
     {% if not current_user %}
     <div style="position: absolute; bottom: 15px; left: 15px; z-index: 1100;">
         <a href="{{ url_for('help') }}" target="_blank" type="button" style="z-index: 1100;">

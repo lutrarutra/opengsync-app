@@ -113,17 +113,18 @@ async def storage_availability_check():
 
 MF = models.MediaFile
 _FULL_NAME = Q.search.full_name(models.User)
-_FILE_COLUMNS = ["id", "name", "type", "uploader", "size_bytes", "timestamp_utc"]
+_FILE_COLUMNS = ["id", "name", "comment", "type", "uploader", "size_bytes", "timestamp_utc"]
 
 
 class MediaFileTable(Table):
     key = "file"
     model = models.MediaFile
     noun = "files"
-    load = (orm.selectinload(MF.uploader),)
+    load = (orm.selectinload(MF.uploader), orm.selectinload(MF.comments))
     columns = [
         Col("id", "ID", sort=True, search=Exact(MF.id), hideable=False, size=1),
         Col("name", "Name", sort=True, search=Text(MF.name, compact=True), hideable=False, size=5),
+        Col("comment", "Comment", icon="bi-chat-left-text", size=0.75),
         Col("extension", "Extension", sort=True, search=Text(MF.extension), size=1),
         Col("type", "Type", sort=True, filter=Enum(C.MediaFileType), size=2),
         Col(

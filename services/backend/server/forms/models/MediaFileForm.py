@@ -183,6 +183,15 @@ class MediaFileForm(HTMXForm):
                 experiment_id=experiment_id,
                 lab_prep_id=lab_prep_id,
             ), flush=True)  # database errors surface before the file is written
+            if comment := (form.comment.data or "").strip():
+                session.save(Q.comment.create(
+                    text=comment,
+                    author=current_user,
+                    file=media_file,
+                    seq_request_id=seq_request_id,
+                    experiment_id=experiment_id,
+                    lab_prep_id=lab_prep_id,
+                ))
             form.file.save(media_file)
             return responses.htmx_response(redirect=redirect, flash=responses.flash("File uploaded successfully!", "success"))
         return submit

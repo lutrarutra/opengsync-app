@@ -88,13 +88,13 @@ def _submitted_request(session: SyncSession, user: models.User) -> models.SeqReq
 
 def _upload(
     client: TestClient, token: str, seq_request_id: int, file_type: C.MediaFileType,
-    filename: str = "info.pdf", content: bytes = b"%PDF-1.4",
+    filename: str = "info.pdf", content: bytes = b"%PDF-1.4", comment: str = "",
 ):
     client.cookies.set("csrf_token", CSRF)
     return client.post(
         UPLOAD_PATH,
         params={"seq_request_id": seq_request_id},
-        data={"file_type": str(file_type.id), "comment": "", "csrf_token": CSRF},
+        data={"file_type": str(file_type.id), "comment": comment, "csrf_token": CSRF},
         files={"file": (filename, content, "application/octet-stream")},
         headers=cookie_header(client, token),
         follow_redirects=False,
@@ -106,6 +106,45 @@ def test_owner_can_add_file_to_submitted_request(client: TestClient, session: Sy
 
     assert get(client, _url(UPLOAD_PATH, seq_request_id=seq_request.id), user_token).status_code == 200
     assert_htmx_redirect(_upload(client, user_token, seq_request.id, C.MediaFileType.CUSTOM), f"/seq_requests/{seq_request.id}")
+
+
+def test_upload_comment_is_saved_and_linked_to_file(client: TestClient, session: SyncSession, user, user_token: str, media_dirs):
+    seq_request = create_seq_request(session, user)
+    session.commit()
+
+    response = _upload(client, user_token, seq_request.id, C.MediaFileType.CUSTOM, comment="  Updated sample sheet  ")
+    assert_htmx_redirect(response, f"/seq_requests/{seq_request.id}")
+
+    session.expire_all()
+    media_file = session.scalars(sa.select(models.MediaFile).where(models.MediaFile.seq_request_id == seq_request.id)).one()
+    comment = session.scalars(sa.select(models.Comment).where(models.Comment.file_id == media_file.id)).one()
+    assert comment.text == "Updated sample sheet"
+    assert comment.seq_request_id == seq_request.id
+    assert comment.author_id == user.id
+
+
+def test_files_table_shows_comment_card(client: TestClient, session: SyncSession, user, user_token: str, media_dirs):
+    seq_request = create_seq_request(session, user)
+    session.commit()
+    _upload(client, user_token, seq_request.id, C.MediaFileType.CUSTOM, comment="<b>new</b> sheet")
+    _upload(client, user_token, seq_request.id, C.MediaFileType.CUSTOM, filename="plain.pdf")
+
+    response = get(client, _url("/htmx/files/render-table-page", seq_request_id=seq_request.id), user_token, htmx=True)
+    assert response.status_code == 200
+    html = response.text
+    assert html.count("data-hover-card") == 1  # only the commented file
+    assert "&lt;b&gt;new&lt;/b&gt; sheet" in html and "<b>new</b>" not in html
+    assert user.name in html.split("data-hover-card", 1)[1]
+
+
+def test_upload_without_comment_creates_no_comment(client: TestClient, session: SyncSession, user, user_token: str, media_dirs):
+    seq_request = create_seq_request(session, user)
+    session.commit()
+
+    assert_htmx_redirect(_upload(client, user_token, seq_request.id, C.MediaFileType.CUSTOM, comment="   "), f"/seq_requests/{seq_request.id}")
+
+    session.expire_all()
+    assert session.scalars(sa.select(models.Comment).where(models.Comment.seq_request_id == seq_request.id)).all() == []
 
 
 def test_owner_cannot_replace_auth_form_after_submission(client: TestClient, session: SyncSession, user, user_token: str, media_dirs):

@@ -1,0 +1,25 @@
+{# A file's comments in a table cell: a comment icon whose hover card (static/js/hover-card.js, [data-hover-card])
+   shows each comment, newest first, with its author and time. Empty cell when the file has no comments. #}
+{% macro file_comment_cell(file) -%}
+<td class="file-comment-cell">
+    {%- if file.comments %}
+    <span class="file-comment-icon" data-hover-card tabindex="0"
+        aria-label="{{ file.comments | length }} comment{{ 's' if file.comments | length != 1 }}">
+        <i class="bi bi-chat-left-text" aria-hidden="true"></i>
+        <template>
+            <div class="hc-head">
+                <span class="hc-title">{{ 'Comment' if file.comments | length == 1 else file.comments | length ~ ' comments' }}</span>
+            </div>
+            <div class="hc-body">
+                {%- for comment in file.comments %}
+                <div class="hc-comment">
+                    <p class="hc-comment-text">{{ comment.text }}</p>
+                    <p class="hc-sub">{{ comment.author.name }} · {{ comment.timestamp_utc | format_datetime }}</p>
+                </div>
+                {%- endfor %}
+            </div>
+        </template>
+    </span>
+    {%- endif -%}
+</td>
+{%- endmacro %}

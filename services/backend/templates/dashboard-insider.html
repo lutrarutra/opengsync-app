@@ -108,7 +108,6 @@
 </div>
 {# runs before htmx processes the page, so the feeds load straight into the user's layout #}
 <script src="{{ url_for('static', filename='js/dashboard-layout.js') }}"></script>
-<script src="{{ url_for('static', filename='js/hover-card.js') }}"></script>
 <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
 <script>
 DashLayout.init(document.getElementById("dash-grid"), document.getElementById("dash-panel-store"), {

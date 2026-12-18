@@ -1,3 +1,4 @@
+{% from "components/file-comment.jinja2" import file_comment_cell %}
 {% from "components/contextmenu.jinja2" import context_menu %}
 {% from "components/tooltip.jinja2" import tooltip %}
 {% for file in rows %}
@@ -19,6 +20,7 @@
           </span>
       </span>
   </td>
+  {{ file_comment_cell(file) }}
   <td>{{ file.type.display_name }}</td>
   <td>{{ file.uploader.name }}</td>
   <td>{{ file.size_bytes | filesize }}</td>

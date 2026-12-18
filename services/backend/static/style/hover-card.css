@@ -125,3 +125,44 @@
         text-decoration: underline;
     }
 }
+
+/* comments of a file (components/file-comment.jinja2), newest first */
+.hc-comment {
+    display: grid;
+    gap: 2px;
+
+    & + & {
+        padding-top: 6px;
+        border-top: 1px solid var(--color-gray-200);
+    }
+
+    p {
+        margin: 0;
+    }
+}
+
+.hc-comment-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 12rem;
+    overflow-y: auto;
+    color: var(--color-gray-900);
+}
+
+.file-comment-cell {
+    text-align: center;
+}
+
+.file-comment-icon {
+    display: inline-flex;
+    padding: 2px 4px;
+    border-radius: 4px;
+    color: var(--color-gray-600);
+    cursor: default;
+
+    &:hover,
+    &:focus-visible {
+        color: var(--color-cemm-secondary-darker, var(--color-gray-900));
+        background-color: var(--color-gray-200);
+    }
+}

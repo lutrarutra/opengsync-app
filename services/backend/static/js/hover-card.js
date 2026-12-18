@@ -8,6 +8,9 @@
 //
 // The card opens after a short delay, stays open while the pointer moves onto it (so its links can be clicked),
 // sits below the element or above it when there is no room, and closes on leaving, Escape or scrolling.
+//
+// Page-wide, without any script: an element with [data-hover-card] shows the content of its own <template> child,
+// e.g. <span data-hover-card tabindex="0">icon<template>card html</template></span> (works in htmx-loaded tables too).
 (function () {
     class HoverCard {
         constructor(container, { selector, render, mount = document.body, showDelay = 220, hideDelay = 160 }) {
@@ -38,7 +41,7 @@
                 if (!this.target?.contains(event.relatedTarget)) this.leave();
             });
             document.addEventListener("keydown", (event) => { if (event.key === "Escape") this.hide(); });
-            document.addEventListener("scroll", () => this.hide(), true);
+            document.addEventListener("scroll", (event) => { if (!this.card.contains(event.target)) this.hide(); }, true);
         }
 
         enter(element, delay = this.showDelay) {
@@ -86,4 +89,11 @@
     }
 
     window.HoverCard = HoverCard;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        new HoverCard(document.body, {
+            selector: "[data-hover-card]",
+            render: (element) => element.querySelector(":scope > template")?.innerHTML.trim() || null,
+        });
+    });
 })();
