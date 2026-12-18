@@ -131,7 +131,6 @@ class ActionsBP(DBBlueprint):
             raise exceptions.NotFoundException(f"Library with id {library_id} does not exist")
 
         cloned_library = Q.library.create(
-            name=library.name,
             sample_name=library.sample_name,
             library_type=library.type,
             seq_request_id=seq_request_id,

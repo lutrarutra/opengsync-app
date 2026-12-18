@@ -6,6 +6,7 @@ from opengsync_db import SyncSession
 from ....core import dependencies, exceptions as exc
 from ....components import inputs
 from ...HTMXForm import RouteFunc, htmx_route
+from ...common.library_edit import SEQUENCED_ADMIN_ONLY, not_editable
 from .RelibWorkflow import RelibWorkflowStep, RelibWorkflow, EXPIRED
 
 
@@ -39,11 +40,11 @@ class SelectSamplesForm(RelibWorkflowStep):
         def route(
             form: "SelectSamplesForm" = Depends(SelectSamplesForm.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
+            user_id: int = Depends(dependencies.require_user_id),
         ) -> Response:
             library_table_data: dict[str, list] = {
                 "library_id": [],
                 "sample_name": [],
-                "library_name": [],
                 "library_type_id": [],
                 "service_type_id": [],
                 "nuclei_isolation": [],
@@ -59,11 +60,13 @@ class SelectSamplesForm(RelibWorkflowStep):
             ):
                 form.add_general_error("Selected libraries do not belong to this request/prep.")
                 raise exc.FormValidationException(form)
+            if locked := not_editable(session, user_id, [library.id for library in libraries]):
+                form.add_general_error(f"{SEQUENCED_ADMIN_ONLY} {', '.join(locked)}")
+                raise exc.FormValidationException(form)
 
             for library in libraries:
                 library_table_data["library_id"].append(library.id)
                 library_table_data["sample_name"].append(library.sample_name)
-                library_table_data["library_name"].append(library.name)
                 library_table_data["library_type_id"].append(library.type.id)
                 library_table_data["service_type_id"].append(library.service_type.id)
                 library_table_data["nuclei_isolation"].append("Yes" if library.nuclei_isolation else "No")

@@ -575,6 +575,19 @@ def library_permissions(
     r.set(cache_key, int(access_level), ex=ACCESS_CACHE_TTL)
     return access_level
 
+def library_edit_permissions(
+    library_id: int,
+    viewer_id: int = Depends(require_user_id),
+    session: SyncSession = Depends(db_session),
+) -> C.AccessLevel:
+    """Access for editing the library's own fields (Q.library.edit_access_level): admin-only once sequenced.
+    Not cached, as it changes with the library's status."""
+    try:
+        return C.AccessLevel(int(session.get_access_level(Q.library.edit_permissions(library_id=library_id, user_id=viewer_id))))
+    except db_exc.NotFoundException:
+        raise exc.NotFoundException("Library not found.")
+
+
 def pool_permissions(
     pool_id: int,
     viewer_id: int = Depends(require_user_id),

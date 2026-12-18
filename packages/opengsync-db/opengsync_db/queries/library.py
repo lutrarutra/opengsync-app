@@ -9,7 +9,6 @@ from ..categories import (
 from ..core import utils
 
 def create(
-    name: str,
     sample_name: str,
     library_type: LibraryType,
     owner_id: int,
@@ -27,9 +26,9 @@ def create(
     seq_depth_requested: float | None = None,
     protocol_id: int | None = None,
 ) -> Library:
+    # name is derived from sample_name and type (Library._derive_name)
     return Library(
-        name=name.strip(),
-        sample_name=sample_name,
+        sample_name=sample_name.strip(),
         seq_request_id=seq_request_id,
         type=library_type,
         service_type=service_type,
@@ -160,6 +159,24 @@ def select(
 
 def permissions(library_id: int, user_id: int) -> sa.Select[AccessLevel]:
     return sa.select(access_level(user_id)).where(Library.id == library_id)
+
+
+def edit_access_level(user_id: int) -> sa.ColumnElement[AccessLevel]:
+    """Access for editing a library's own fields (name, type, service, ...): ``access_level``, except that
+    a sequenced library (LibraryStatus.sequenced) is read-only for everyone but admins, because its name
+    may already be in sample sheets and FASTQ files."""
+    level = access_level(user_id)
+    return sa.case(
+        (
+            sa.and_(Library.status.in_(LibraryStatus.sequenced()), level < AccessLevel.ADMIN),
+            sa.func.least(level, AccessLevel.READ),
+        ),
+        else_=level,
+    )
+
+
+def edit_permissions(library_id: int, user_id: int) -> sa.Select[AccessLevel]:
+    return sa.select(edit_access_level(user_id)).where(Library.id == library_id)
 
 
 def where_clauses(

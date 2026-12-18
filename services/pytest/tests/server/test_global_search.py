@@ -23,6 +23,13 @@ def _scores(rows, kind: str) -> dict[str, float]:
     return {row.label: row.score for row in rows if row.kind == kind}
 
 
+def _set_names(library, name: str, sample_name: str) -> None:
+    """Assigning sample_name derives the name, so set it first; a name that differs from
+    <sample_name>_<type> is legacy data the search must still handle."""
+    library.sample_name = sample_name
+    library.name = name
+
+
 def _libraries(session: SyncSession, *names: str):
     owner = create_user(session)
     seq_request = create_seq_request(session, owner)
@@ -30,7 +37,7 @@ def _libraries(session: SyncSession, *names: str):
     for name in names:
         library = create_library(session, owner, seq_request)
         # sample_name is searched too; keep the factory's random uuid out of the results
-        library.name = library.sample_name = name
+        _set_names(library, name=name, sample_name=name)
         libraries.append(session.save(library, flush=True))
     return libraries
 
@@ -156,8 +163,8 @@ def test_library_detail_is_sample_and_request(session: SyncSession):
 
 def test_library_matches_on_sample_name_with_best_score(session: SyncSession):
     by_sample, by_both = _libraries(session, "GEX_A1", "donor-7_GEX")
-    by_sample.sample_name = "Donor_7"
-    by_both.sample_name = "unrelated"
+    _set_names(by_sample, name="GEX_A1", sample_name="Donor_7")
+    _set_names(by_both, name="donor-7_GEX", sample_name="unrelated")
     session.flush()
 
     rows = _search(session, "donor_7", ["library"])
@@ -165,7 +172,7 @@ def test_library_matches_on_sample_name_with_best_score(session: SyncSession):
     assert scores[by_sample.id] == 1.0  # exact on sample_name beats the name not matching at all
     assert scores[by_both.id] == 0.7  # only the separator-insensitive name match
 
-    by_both.sample_name = "donor_7_rep2"
+    _set_names(by_both, name="donor-7_GEX", sample_name="donor_7_rep2")
     session.flush()
     scores = {row.id: row.score for row in _search(session, "donor_7", ["library"])}
     assert scores[by_both.id] == 0.9  # the better of name (0.7) and sample_name (prefix, 0.9)

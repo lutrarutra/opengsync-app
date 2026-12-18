@@ -18,6 +18,7 @@ def library_page(
     library_id: int,
     session: SyncSession = Depends(dependencies.db_session),
     access_level: C.AccessLevel = Depends(dependencies.library_permissions),
+    edit_access_level: C.AccessLevel = Depends(dependencies.library_edit_permissions),
 ):
     library = session.get_one(Q.library.select(id=library_id).options(
         orm.selectinload(models.Library.seq_request),
@@ -40,5 +41,6 @@ def library_page(
         template="library_page.html",
         library=library,
         access_level=access_level,
+        edit_access_level=edit_access_level,
         title=f"Library #{library_id:04d}",
     )

@@ -24,8 +24,7 @@ from .._http import (
 RELIB_PREFIX = "/htmx/workflows/relib"
 TABLE_COLUMNS = [
     "Library ID",
-    "Sample Name",
-    "Library Name",
+    "Name",
     "Library Type",
     "Assay/Service Type",
     "Nuclei",
@@ -40,10 +39,8 @@ def _create_relib_libraries(session: SyncSession, user) -> tuple:
     seq_request = create_seq_request(session, user)
     library_a = create_library(session, user, seq_request)
     library_a.sample_name = "Sample_A"
-    library_a.name = "Sample_A_BULKRNA"
     library_b = create_library(session, user, seq_request)
     library_b.sample_name = "Sample_B"
-    library_b.name = "Sample_B_BULKRNA"
     session.commit()
     return seq_request, library_a, library_b
 
@@ -121,7 +118,6 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
             [
                 library_a.id,
                 "Sample_A_Updated",
-                library_a.name,
                 C.LibraryType.WGS.display_name,
                 C.ServiceType.WGS.display_name,
                 "Yes",
@@ -129,7 +125,6 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
             [
                 library_b.id,
                 "Sample_B_Updated",
-                "Renamed_BULKRNA",
                 C.LibraryType.BULK_RNA_SEQ.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
@@ -146,12 +141,13 @@ def test_relib_selects_multiple_libraries_updates_values_and_cleans_state(
     updated_a = session.get_one(Q.library.select(id=library_a.id))
     updated_b = session.get_one(Q.library.select(id=library_b.id))
     assert updated_a.sample_name == "Sample_A_Updated"
-    assert updated_a.name == "Sample_A_WGS"
+    assert updated_a.name == "Sample_A_Updated_WGS"
     assert updated_a.type == C.LibraryType.WGS
     assert updated_a.service_type == C.ServiceType.WGS
     assert updated_a.nuclei_isolation is True
     assert updated_b.sample_name == "Sample_B_Updated"
-    assert updated_b.name == "Renamed_BULKRNA"
+    # The library name follows the sample name and type: it cannot be edited separately
+    assert updated_b.name == "Sample_B_Updated_BULKRNA"
     assert updated_b.type == C.LibraryType.BULK_RNA_SEQ
     assert updated_b.nuclei_isolation is False
 
@@ -200,7 +196,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
         [[
             library_a.id,
             library_a.sample_name,
-            library_a.name,
             C.LibraryType.BULK_RNA_SEQ.display_name,
             C.ServiceType.BULK_RNA_SEQ.display_name,
         ]],
@@ -217,7 +212,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
         [
             library_a.id,
             library_a.sample_name,
-            library_a.name,
             "Not a library type",
             C.ServiceType.BULK_RNA_SEQ.display_name,
             "No",
@@ -238,7 +232,6 @@ def test_relib_rejects_empty_selection_invalid_table_and_csrf(
             [
                 library_a.id,
                 library_a.sample_name,
-                library_a.name,
                 C.LibraryType.BULK_RNA_SEQ.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
@@ -279,7 +272,7 @@ def test_relib_previous_navigation_preserves_selection_and_table_state(
         params=params,
     )
     assert table.status_code == 200
-    assert library_a.name in table.text
+    assert library_a.sample_name in table.text
 
 
 def test_relib_lab_prep_context_redirects_to_lab_prep(
@@ -298,7 +291,6 @@ def test_relib_lab_prep_context_redirects_to_lab_prep(
     seq_request = create_seq_request(session, user)
     library = create_library(session, user, seq_request)
     library.sample_name = "Prep_Sample"
-    library.name = "Prep_Sample_BULKRNA"
     library.lab_prep_id = lab_prep.id
     session.commit()
 
@@ -320,7 +312,6 @@ def test_relib_lab_prep_context_redirects_to_lab_prep(
             [
                 library.id,
                 library.sample_name,
-                library.name,
                 C.LibraryType.BULK_RNA_SEQ.display_name,
                 C.ServiceType.BULK_RNA_SEQ.display_name,
                 "No",
@@ -362,7 +353,6 @@ def _row_with_protocol(library, protocol: int | str | None) -> list[object]:
     return [
         library.id,
         library.sample_name,
-        library.name,
         C.LibraryType.BULK_RNA_SEQ.display_name,
         C.ServiceType.BULK_RNA_SEQ.display_name,
         "No",
@@ -604,3 +594,56 @@ def test_relib_table_rejects_libraries_that_were_not_selected(
     session.expire_all()
     assert session.get_one(Q.library.select(id=library_a.id)).sample_name == "Sample_A"
     assert session.get_one(Q.library.select(id=library_b.id)).sample_name == "Sample_B"
+
+
+def test_relib_sequenced_libraries_are_admin_only(
+    client: OpenGSyncTestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+    admin_token: str,
+):
+    seq_request, library_a, library_b = _create_relib_libraries(session, user)
+    library_a.status = C.LibraryStatus.SHARED
+    session.commit()
+
+    params = {"uuid": str(uuid.uuid4()), "seq_request_id": seq_request.id}
+    assert get(client, f"{RELIB_PREFIX}/begin", insider_token, params=params).status_code == 200
+    assert_form_invalid(post_form(
+        client,
+        f"{RELIB_PREFIX}/select-samples",
+        {"selected_library_ids": json.dumps([library_a.id, library_b.id])},
+        token=insider_token,
+        params=params,
+    ), "Only admins can edit sequenced libraries")
+
+    # An admin can, and the library takes the new name
+    params = _begin_and_select(client, admin_token, seq_request.id, [library_a.id])
+    response = post_form(
+        client, f"{RELIB_PREFIX}/library-edit-table", _table_payload(_row(library_a, "Sample_A_Admin")),
+        token=admin_token, params=params,
+    )
+    assert_htmx_redirect(response, f"/seq_requests/{seq_request.id}")
+    session.expire_all()
+    assert session.get_one(Q.library.select(id=library_a.id)).name == "Sample_A_Admin_BULKRNA"
+
+
+def test_relib_table_rechecks_libraries_sequenced_after_selection(
+    client: OpenGSyncTestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+):
+    seq_request, library_a, _ = _create_relib_libraries(session, user)
+    params = _begin_and_select(client, insider_token, seq_request.id, [library_a.id])
+    library_a.status = C.LibraryStatus.SEQUENCED
+    session.commit()
+
+    response = post_form(
+        client, f"{RELIB_PREFIX}/library-edit-table", _table_payload(_row(library_a, "Sample_A_Late")),
+        token=insider_token, params=params,
+    )
+
+    assert_form_invalid(response, "Only admins can edit sequenced libraries")
+    session.expire_all()
+    assert session.get_one(Q.library.select(id=library_a.id)).sample_name == "Sample_A"

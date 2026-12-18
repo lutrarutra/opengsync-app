@@ -9,6 +9,7 @@ from ....components import inputs
 from ....components.tables import IntegerColumn, TextColumn, CategoricalDropDown, DropdownColumn
 from ...HTMXForm import RouteFunc, htmx_route
 from ...common import protocol_columns
+from ...common.library_edit import SEQUENCED_ADMIN_ONLY, not_editable
 from .RelibWorkflow import RelibWorkflowStep, RelibWorkflow
 
 
@@ -17,14 +18,11 @@ class LibraryEditTableForm(RelibWorkflowStep):
     spreadsheet = inputs.spreadsheet.SpreadsheetInputField(
         columns=[
             IntegerColumn("library_id", "Library ID", 100, required=True, read_only=True),
+            # library.sample_name, labelled "Name": it is not the name of the library's sample(s), which differ
+            # for multiplexed libraries. The library name is derived from it and the type (Library._derive_name).
             TextColumn(
-                "sample_name", "Sample Name", 250, required=True,
+                "sample_name", "Name", 250, required=True,
                 max_length=models.Library.sample_name.type.length, min_length=4,
-                validation_fnc=lambda x: parsing.check_string(x, allowed_special_characters=["_", "."]),
-            ),
-            TextColumn(
-                "library_name", "Library Name", 250, required=True,
-                max_length=models.Library.name.type.length, min_length=4,
                 validation_fnc=lambda x: parsing.check_string(x, allowed_special_characters=["_", "."]),
             ),
             CategoricalDropDown("library_type_id", "Library Type", 300, categories=dict(C.LibraryType.as_selectable()), required=True),
@@ -57,11 +55,11 @@ class LibraryEditTableForm(RelibWorkflowStep):
         def route(
             form: "LibraryEditTableForm" = Depends(LibraryEditTableForm.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
+            user_id: int = Depends(dependencies.require_user_id),
         ) -> Response:
             class RowSchema(BaseModel):
                 library_id: int
                 sample_name: str
-                library_name: str
                 library_type_id: int
                 service_type_id: int
                 nuclei_isolation: str
@@ -75,13 +73,15 @@ class LibraryEditTableForm(RelibWorkflowStep):
             if unselected:
                 form.spreadsheet.add_general_error(f"Libraries {', '.join(map(str, unselected))} were not selected.")
                 form.assert_valid()
+            # Checked again here: a library may have been sequenced since it was selected
+            if locked := not_editable(session, user_id, sorted(selected_ids)):
+                form.spreadsheet.add_general_error(f"{SEQUENCED_ADMIN_ONLY} {', '.join(locked)}")
+                form.assert_valid()
 
             for _, row in parsing.safe_iter(form.spreadsheet.data, RowSchema):
                 library = session.get_one(Q.library.select(id=row.library_id))
-                new_library_type = C.LibraryType.get(row.library_type_id)
-                library.name = row.library_name.removesuffix(f"_{library.type.identifier}") + f"_{new_library_type.identifier}"
                 library.sample_name = row.sample_name
-                library.type = new_library_type
+                library.type = C.LibraryType.get(row.library_type_id)
                 library.nuclei_isolation = row.nuclei_isolation == "Yes"
                 library.service_type = C.ServiceType.get(row.service_type_id)
                 if update_protocol:

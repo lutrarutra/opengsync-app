@@ -85,7 +85,6 @@ def create_sample(
 def create_library(session: SyncSession, user: models.User, seq_request: models.SeqRequest) -> models.Library:
     _uuid = str(uuid.uuid1())
     return session.save(Q.library.create(
-        name=_uuid,
         sample_name=_uuid,
         owner_id=user.id,
         seq_request_id=seq_request.id,

@@ -107,6 +107,23 @@ class Library(Base):
     data_paths: Mapped[list["DataPath"]] = relationship("DataPath", back_populates="library", lazy="select", cascade="all, delete, delete-orphan")
     qc: Mapped[dict[str, Any] | None] = mapped_column(MutableDict.as_mutable(JSONB), nullable=True, default=None)
 
+    @staticmethod
+    def make_name(sample_name: str, library_type: LibraryType) -> str:
+        return f"{sample_name}_{library_type.identifier}"
+
+    @orm.validates("sample_name", "type")
+    def _derive_name(self, key: str, value: Any) -> Any:
+        """``name`` is always ``<sample_name>_<type identifier>``: never set it directly.
+        Re-assigning an unchanged value keeps the name, so legacy libraries whose name
+        breaks the convention are only renamed when their sample name or type changes."""
+        if self.name is not None and getattr(self, key) == value:
+            return value
+        sample_name = value if key == "sample_name" else self.sample_name
+        library_type = value if key == "type" else self.type
+        if sample_name is not None and library_type is not None:
+            self.name = Library.make_name(sample_name, library_type)
+        return value
+
     def set_qc(self, qc: dict[str, Any]) -> None:
         if self.qc is None:
             self.qc = {}

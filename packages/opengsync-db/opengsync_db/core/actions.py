@@ -161,7 +161,6 @@ def clone_library(
     ) + 1
 
     cloned_library = Q.library.create(
-        name=library.name,
         sample_name=library.sample_name,
         library_type=library.type,
         seq_request_id=seq_request_id,

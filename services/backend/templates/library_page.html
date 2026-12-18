@@ -20,8 +20,12 @@
                 modal_button(
                     "Edit Library", 
                     url_for('LibraryForm.Edit', library_id=library.id),
-                    disabled=access_level < C.AccessLevel.WRITE,
-                    disabled_tooltip="Only insiders can edit a library after its request is submitted.",
+                    disabled=edit_access_level < C.AccessLevel.WRITE,
+                    disabled_tooltip=(
+                        "Only admins can edit a sequenced library: its name may already be in sample sheets and FASTQ files."
+                        if library.status in C.LibraryStatus.sequenced()
+                        else "Only insiders can edit a library after its request is submitted."
+                    ),
                     tooltip_position="left",
                 )
             }}
@@ -113,7 +117,7 @@
                 <div class="row">
                     {{ metadata_group("Type", library.type.abbreviation, class="col-3") }}
                     {{ metadata_group("Service", library.service_type.abbreviation, class="col-3") }}
-                    {{ metadata_group("Sample/Pool Name", library.sample_name, class="col-3") }}
+                    {{ metadata_group("Name", library.sample_name, class="col-3") }}
                 </div>
                 {% if library.lab_prep_id %}
                 {{ 

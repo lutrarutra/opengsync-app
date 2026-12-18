@@ -190,11 +190,12 @@ def test_projects_match_by_title_or_identifier(session: SyncSession, user):
 def test_libraries_match_by_name_or_sample_name(session: SyncSession, user):
     seq_request = create_seq_request(session, user)
     by_name = create_library(session, user, seq_request)
-    by_name.name = f"Lib_{_token()}"
+    # sample_name first: assigning it derives the name, which is then overridden like legacy data
     by_name.sample_name = "zzzz"
+    by_name.name = f"Lib_{_token()}"
     by_sample = create_library(session, user, seq_request)
-    by_sample.name = "zzzz"
     by_sample.sample_name = f"Sample_{_letters_token()}"
+    by_sample.name = "zzzz"
     session.save(by_name, flush=True)
     session.save(by_sample, flush=True)
 

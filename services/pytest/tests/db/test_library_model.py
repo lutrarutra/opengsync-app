@@ -235,7 +235,6 @@ def test_library_select_barcode_orientation_in(session: SyncSession):
 
 def _create_library(session: SyncSession, seq_request, user, **kwargs):
     return session.save(Q.library.create(
-        name=f"protocol_library_{uuid.uuid4().hex[:8]}",
         sample_name="protocol_sample",
         owner_id=user.id,
         seq_request_id=seq_request.id,
@@ -286,3 +285,42 @@ def test_library_protocol_set_null_on_protocol_delete(session: SyncSession):
     session.expire_all()
 
     assert session.get_one(Q.library.select(id=library.id)).protocol_id is None
+
+
+def test_library_name_is_derived_from_sample_name_and_type(session: SyncSession):
+    user = create_user(session)
+    seq_request = create_seq_request(session, user)
+
+    library = _create_library(session, seq_request, user)
+    assert library.name == f"protocol_sample_{C.LibraryType.BULK_RNA_SEQ.identifier}"
+
+    library.sample_name = "Renamed"
+    assert library.name == f"Renamed_{C.LibraryType.BULK_RNA_SEQ.identifier}"
+
+    library.type = C.LibraryType.WGS
+    assert library.name == f"Renamed_{C.LibraryType.WGS.identifier}"
+
+    # Persisted, and still derived on an expired (reloaded) instance
+    session.commit()
+    session.expire_all()
+    library = session.get_one(Q.library.select(id=library.id))
+    assert library.name == f"Renamed_{C.LibraryType.WGS.identifier}"
+    library.type = C.LibraryType.BULK_RNA_SEQ
+    assert library.name == f"Renamed_{C.LibraryType.BULK_RNA_SEQ.identifier}"
+
+
+def test_legacy_library_name_kept_until_sample_name_or_type_changes(session: SyncSession):
+    """Re-assigning unchanged values (e.g. a form that saves every field) does not rename a library
+    whose stored name predates the convention."""
+    user = create_user(session)
+    seq_request = create_seq_request(session, user)
+    library = _create_library(session, seq_request, user)
+    library.name = "S020_RRNADEPL"  # legacy, e.g. sample name 'protocol_sample'
+    session.commit()
+
+    library.sample_name = library.sample_name
+    library.type = library.type
+    assert library.name == "S020_RRNADEPL"
+
+    library.sample_name = "C020"
+    assert library.name == f"C020_{C.LibraryType.BULK_RNA_SEQ.identifier}"

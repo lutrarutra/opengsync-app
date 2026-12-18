@@ -31,6 +31,11 @@ class LibraryStatus(ExtendedEnum):
     QC_FAILED = LibraryStatusEnum(16, "QC Failed", "❌", "Library did not pass quality control")
 
     @classmethod
+    def sequenced(cls) -> frozenset["LibraryStatus"]:
+        """Library was sequenced: its name may be in sample sheets and FASTQ files."""
+        return frozenset([cls.SEQUENCED, cls.SHARED, cls.ARCHIVED])
+
+    @classmethod
     def qc_done(cls) -> frozenset["LibraryStatus"]:
         """Library needs no more QC: QC completed or failed, or dropped (failed, rejected, archived, removed)."""
         return frozenset([cls.QC_COMPLETED, cls.QC_FAILED, cls.FAILED, cls.REJECTED, cls.ARCHIVED, cls.REMOVED])

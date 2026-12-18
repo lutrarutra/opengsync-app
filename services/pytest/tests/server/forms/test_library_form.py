@@ -725,3 +725,68 @@ def test_edit_form_prefills_read_only_fields_for_client(
     assert _selected_option(text, "protocol") == str(protocol.id)
     assert f'<input type="hidden" name="status" value="{C.LibraryStatus.DRAFT.id}">' in text
     assert f'<input type="hidden" name="protocol" value="{protocol.id}">' in text
+
+
+def _sequenced_library_for(session: SyncSession, user: models.User, status: C.LibraryStatus) -> models.Library:
+    library = _library_for(session, user)
+    library.status = status
+    session.commit()
+    return library
+
+
+def test_edit_sequenced_library_is_admin_only(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+    admin_token: str,
+):
+    """A sequenced library's name may already be in sample sheets and FASTQ files: only admins edit it."""
+    for status in C.LibraryStatus.sequenced():
+        library = _sequenced_library_for(session, user, status)
+        payload = _payload("Renamed_Sequenced", status=status.id)
+
+        assert get(client, _edit_path(library.id), insider_token).status_code == 403
+        response = post_form(client, _edit_path(library.id), payload, token=insider_token)
+        assert response.status_code == 403
+        assert _reload(session, library).sample_name == library.sample_name
+
+        assert get(client, _edit_path(library.id), admin_token).status_code == 200
+        assert_htmx_redirect(post_form(client, _edit_path(library.id), payload, token=admin_token), f"/libraries/{library.id}")
+        updated = _reload(session, library)
+        assert updated.sample_name == "Renamed_Sequenced"
+        assert updated.name == _expected_name("Renamed_Sequenced", C.LibraryType.BULK_RNA_SEQ)
+
+
+def test_edit_pooled_library_still_open_to_insiders(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+):
+    library = _sequenced_library_for(session, user, C.LibraryStatus.POOLED)
+
+    response = post_form(
+        client, _edit_path(library.id), _payload("Pooled_Rename", status=C.LibraryStatus.POOLED.id), token=insider_token,
+    )
+
+    assert_htmx_redirect(response, f"/libraries/{library.id}")
+    assert _reload(session, library).sample_name == "Pooled_Rename"
+
+
+def test_library_page_disables_edit_for_sequenced_library_unless_admin(
+    client: TestClient,
+    session: SyncSession,
+    user,
+    insider_token: str,
+    admin_token: str,
+):
+    library = _sequenced_library_for(session, user, C.LibraryStatus.SEQUENCED)
+
+    insider_page = get(client, f"/libraries/{library.id}", insider_token)
+    assert insider_page.status_code == 200
+    assert "Only admins can edit a sequenced library" in insider_page.text
+
+    admin_page = get(client, f"/libraries/{library.id}", admin_token)
+    assert admin_page.status_code == 200
+    assert "Only admins can edit a sequenced library" not in admin_page.text

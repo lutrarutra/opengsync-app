@@ -17,6 +17,16 @@ def _check_name(val: str) -> str | None:
     return None
 
 
+def _check_edit_access(library: models.Library, edit_access_level: C.AccessLevel) -> None:
+    if edit_access_level >= C.AccessLevel.WRITE:
+        return
+    if library.status in C.LibraryStatus.sequenced():
+        raise exc.NoPermissionsException(
+            "Only admins can edit a sequenced library: its name may already be in sample sheets and FASTQ files."
+        )
+    raise exc.NoPermissionsException("You do not have permission to edit this library.")
+
+
 class LibraryForm(HTMXForm):
     template_path = "forms/library.html"
     status_comment = inputs.string.StringInputField(
@@ -24,7 +34,10 @@ class LibraryForm(HTMXForm):
         placeholder="Stored in the status history",
     )
 
-    name = inputs.string.StringInputField("Name", max_length=models.Library.sample_name.type.length, min_length=3)
+    name = inputs.string.StringInputField(
+        "Name", max_length=models.Library.sample_name.type.length, min_length=3,
+        description="The library name is set automatically as <name>_<library type>.",
+    )
     library_type = inputs.selectable.SelectableInputField("Library Type", options=C.LibraryType.as_selectable())
     status = inputs.selectable.SelectableInputField("Status", options=C.LibraryStatus.as_selectable())
     mux_type = inputs.selectable.SelectableInputField(
@@ -60,11 +73,10 @@ class LibraryForm(HTMXForm):
     @htmx_route("GET", "/{library_id}/edit", name="Edit")
     def RenderEdit(cls) -> RouteFunc:
         def route(
-            access_level: C.AccessLevel = Depends(dependencies.library_permissions),
+            edit_access_level: C.AccessLevel = Depends(dependencies.library_edit_permissions),
             form: "LibraryForm" = Depends(LibraryForm.Init())
         ):
-            if access_level < C.AccessLevel.WRITE:
-                raise exc.NoPermissionsException("You do not have permission to edit this library.")
+            _check_edit_access(form.library, edit_access_level)
 
             form.name.data = form.library.sample_name
             form.library_type.data = form.library.type.id
@@ -80,11 +92,11 @@ class LibraryForm(HTMXForm):
     def Edit(cls) -> RouteFunc:
         def submit(
             access_level: C.AccessLevel = Depends(dependencies.library_permissions),
+            edit_access_level: C.AccessLevel = Depends(dependencies.library_edit_permissions),
             session: SyncSession = Depends(dependencies.db_session),
             form: "LibraryForm" = Depends(LibraryForm.Validate()),
         ) -> Response:
-            if access_level < C.AccessLevel.WRITE:
-                raise exc.NoPermissionsException("You do not have permission to edit this library.")
+            _check_edit_access(form.library, edit_access_level)
 
             # Validate name characters
             if error := _check_name(form.name.data):
@@ -107,7 +119,6 @@ class LibraryForm(HTMXForm):
             with run_operation(session, manual_ops.EDIT_LIBRARY, subject=form.library, comment=form.status_comment.data):
                 form.library.sample_name = form.name.data
                 form.library.type = C.LibraryType.get(form.library_type.data)
-                form.library.name = f"{form.library.sample_name}_{form.library.type.identifier}"
                 form.library.status = C.LibraryStatus.get(form.status.data)
                 form.library.mux_type = (
                     C.MUXType.get(form.mux_type.data)

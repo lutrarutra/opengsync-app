@@ -410,3 +410,5 @@ session.delete(existing_project, flush=True)
     - `share-internal-access.html` - Template for share access email sent to users with internal share access.
     - `share-project-data-email-footer.html` - Footer template for share project data email sent to clients.
     - `share-project-data-email-header.html` - Header template for share project data email sent to clients.
+## Library names
+`library.sample_name` is a library's name (shown as **Name**); `library.name` is derived from it as `<name>_<library type>` and is never set directly. Editing a sequenced library is admin-only. See [docs/library-names.md](docs/library-names.md).

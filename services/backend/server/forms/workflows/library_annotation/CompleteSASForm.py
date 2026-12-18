@@ -412,7 +412,6 @@ class CompleteSASForm(LibraryAnnotationWorkflowStep):
                     service_type = C.ServiceType.get(form.workflow.metadata["service_type_id"])
 
                     library = session.save(Q.library.create(
-                        name=row.library_name,
                         sample_name=row.sample_name,
                         seq_request_id=seq_request.id,
                         library_type=library_type,

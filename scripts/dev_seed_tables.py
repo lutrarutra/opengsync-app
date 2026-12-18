@@ -112,7 +112,7 @@ def main() -> None:
                     organism_id=organism.id,
                 ), flush=True)
                 library = session.save(Q.library.create(
-                    name=f"{prefix}_{suffix}", sample_name=sample.name, owner_id=owner.id,
+                    sample_name=sample.name, owner_id=owner.id,
                     seq_request_id=seq_request.id, library_type=library_type,
                     service_type=ServiceType.CUSTOM, clone_number=0, status=status,
                 ), flush=True)

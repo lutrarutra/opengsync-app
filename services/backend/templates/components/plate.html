@@ -25,8 +25,7 @@
     {% elif well_sample.__tablename__ == "library" %}
     <a href="{{ url_for('library_page', library_id=well_sample.id) }}"
         class="plate-cell {% if well_sample %}filled{% else %}empty{% endif %} {% if sample is defined and well_sample == sample %}selected{% endif %}" id="plate-cell-{{row}}-{{col}}" col="{{col}}" row="{{row}}">
-        <div>{{ well_sample.sample_name }}</div>
-        <div>{{ well_sample.type.identifier}}</div>
+        {{ well_sample.name | well_label }}
     </a>
     {% endif %}
     {% else %}

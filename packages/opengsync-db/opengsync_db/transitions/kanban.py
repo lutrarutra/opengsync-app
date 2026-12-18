@@ -41,7 +41,7 @@ CARD_LIMIT = 40
 NEXT_STEP_LIMIT = 25
 """Request cards get their next step only up to this many requests (one status report each)."""
 
-_SEQUENCED = (LibraryStatus.SEQUENCED, LibraryStatus.SHARED, LibraryStatus.ARCHIVED)
+_SEQUENCED = tuple(LibraryStatus.sequenced())
 
 
 @dataclass

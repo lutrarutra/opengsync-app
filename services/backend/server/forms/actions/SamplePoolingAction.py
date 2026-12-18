@@ -12,6 +12,7 @@ from ...core import dependencies, exceptions as exc, responses
 from ...components import inputs
 from ...components.tables.spreadsheet import TextColumn, DBObjectColumn, InvalidCellValue, DuplicateCellValue
 from ..HTMXForm import RouteFunc, htmx_route, HTMXForm, FormFunc
+from ..common.library_edit import SEQUENCED_ADMIN_ONLY, not_editable
 
 
 def _pooling_table(session: SyncSession, lab_prep_id: int) -> pd.DataFrame:
@@ -91,6 +92,7 @@ class SamplePoolingAction(HTMXForm):
         def route(
             form: "SamplePoolingAction" = Depends(SamplePoolingAction.Validate()),
             session: SyncSession = Depends(dependencies.db_session),
+            user_id: int = Depends(dependencies.require_user_id),
         ) -> Response:
             lab_prep = session.get_one(Q.lab_prep.select(id=form.lab_prep_id))
             if lab_prep is None:
@@ -165,18 +167,22 @@ class SamplePoolingAction(HTMXForm):
                     assigned[key] = library_id
                     unused.discard(library_id)
 
+            # A re-used library takes its new pool's name: renaming a sequenced library is admin-only
+            renamed = [library_id for (pool, _), library_id in assigned.items() if old_libraries.at[library_id, "pool"] != pool]
+            if locked := not_editable(session, user_id, [int(library_id) for library_id in renamed]):
+                form.spreadsheet.add_general_error(f"{SEQUENCED_ADMIN_ONLY} {', '.join(locked)}")
+                form.assert_valid()
+
             with run_operation(session, create_ops.MUX_SAMPLE_POOLING, subject=lab_prep):
                 for key in sorted(targets):
                     pool, library_type = key[0], C.LibraryType.get(key[1])
                     samples = targets[key]
                     if (library_id := assigned.get(key)) is not None:
                         library = session.get_one(Q.library.select(id=int(library_id)))
-                        library.name = f"{pool}_{library_type.identifier}"
                         library.sample_name = pool
                     else:
                         old_library = session.get_one(Q.library.select(id=min(template_id for _, template_id in samples.values())))
                         library = session.save(Q.library.create(
-                            name=f"{pool}_{library_type.identifier}",
                             sample_name=pool,
                             library_type=old_library.type,
                             status=old_library.status,
