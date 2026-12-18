@@ -9,8 +9,10 @@ barcode table has one row per index, so they are unaggregated (a single value,
 e.g. one kit for all indices, applies to every row).
 """
 
+import html
 import json
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -23,7 +25,7 @@ from server.core import config, redis
 from server.forms.workflows.reindex.ReindexWorkflow import ReindexWorkflow
 
 from ...db.create_units import create_index_kit, create_lab_prep, create_library, create_seq_request
-from .._http import OpenGSyncTestClient, post_form
+from .._http import OpenGSyncTestClient, get, post_form
 
 PREFIX = "/htmx/workflows/reindex"
 COLUMNS = ["index_well", "kit_i7", "name_i7", "kit_i5", "name_i5"]
@@ -287,3 +289,40 @@ def test_no_warning_outside_a_lab_prep(
     response, _ = _select(client, insider_token, [first.id, second.id], {})
 
     assert ORDER_WARNING not in response.text
+
+
+def _preselected(client: OpenGSyncTestClient, token: str, params: dict) -> list[int]:
+    """Open the select step; return the ids it starts with selected."""
+    response = get(client, f"{PREFIX}/begin", token, params=params, htmx=True)
+    assert response.status_code == 200, response.text
+    match = re.search(r'name="selected_library_ids"\s+id="[^"]*"\s+value="([^"]*)"', response.text)
+    assert match is not None
+    value = html.unescape(match.group(1))
+    return json.loads(value) if value else []
+
+
+def test_lab_prep_preselects_its_libraries_without_an_index(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, second = _two_libraries_in_prep(session, user, lab_prep)
+    indexed = _library_in_prep(session, user, lab_prep)
+    indexed.indices.append(models.LibraryIndex(name_i7="STORED_I7", sequence_i7="ACGTACGTAA"))
+    session.save(indexed, flush=True)
+    # Unindexed, but in no lab prep
+    create_library(session, user, create_seq_request(session, user))
+    session.commit()
+
+    assert _preselected(client, insider_token, {"lab_prep_id": lab_prep.id}) == [first.id, second.id]
+
+
+@pytest.mark.parametrize("context", ["global", "seq_request"])
+def test_nothing_is_preselected_outside_a_lab_prep(
+    client: OpenGSyncTestClient, session: SyncSession, user, insider, insider_token: str, context: str,
+):
+    lab_prep = create_lab_prep(session, insider)
+    first, _ = _two_libraries_in_prep(session, user, lab_prep)
+    session.commit()
+    params = {"global": {}, "seq_request": {"seq_request_id": first.seq_request_id}}[context]
+
+    assert _preselected(client, insider_token, params) == []

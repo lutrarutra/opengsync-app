@@ -122,7 +122,15 @@ class ReindexWorkflow(HTMXWorkflow):
     def Begin(cls) -> RouteFunc:
         def route(
             form: wf.SelectSamplesForm = Depends(wf.SelectSamplesForm.Init()),
+            session: SyncSession = Depends(dependencies.db_session),
         ):
+            if form.workflow.lab_prep_id is not None:
+                # The checklist's 'Index Libraries' step: start with the prep's libraries that have no index yet
+                form.selected_library_ids.data = sorted(
+                    library.id for library in session.get_all(
+                        Q.library.select(lab_prep_id=form.workflow.lab_prep_id, indexed=False), limit=None,
+                    )
+                )
             return form.make_response()
         return route
 
