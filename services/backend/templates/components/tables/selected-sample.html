@@ -3,6 +3,10 @@
         <tr>
             <th scope="col" class="col-1">ID</th>
             <th scope="col" class="col-4">Name</th>
+            {% if browse_context == "sample-edit" %}
+            <th scope="col" class="col-2">Project</th>
+            <th scope="col" class="col-2">Organism</th>
+            {% endif %}
             <th scope="col" class="col-3">Status</th>
             {% if browse_context == "qubit-measure" %}
             <th class="col-2" scope="col">Qubit Conc.</th>
@@ -16,6 +20,10 @@
         <tr id="selected-sample-row-{{ sample.id }}" class="sample-row selected">
             <th scope="row">{{ sample.id }}</th>
             <td>{{ sample.name }}</td>
+            {% if browse_context == "sample-edit" %}
+            <td>{{ sample.project.identifier or sample.project.title }}</td>
+            <td>{% if sample.organism %}<span{% if sample.organism.scientific_name %} title="{{ sample.organism.scientific_name }}"{% endif %}>{{ sample.organism.name }}</span>{% endif %}</td>
+            {% endif %}
             <td>{% if sample.status is not none %}{{ sample.status.label }} {{ sample.status.icon }}{% endif %}</td>
             {% if browse_context == "qubit-measure" %}
             <td>

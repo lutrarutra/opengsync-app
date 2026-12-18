@@ -336,6 +336,12 @@ def test_selection_table_lists_only_editable_samples(client: TestClient, session
 
     admin_table = get(client, "/htmx/samples/render-table-page", admin_token, params=params)
     assert "Sample_A" in admin_table.text and "Sample_B" in admin_table.text
+    # A cell per column: id, name, project, organism, status
+    row = admin_table.text[admin_table.text.index(f'id="sample-row-{setup.b.id}"'):]
+    row = row[:row.index("</tr>")]
+    assert row.count("<td") == 4
+    assert (setup.project.identifier or setup.project.title) in row
+    assert setup.b.organism.name in row
 
 
 def test_query_editable_projects(client: TestClient, session: SyncSession, user, user_2, user_token, insider_token):

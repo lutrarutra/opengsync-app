@@ -3,6 +3,11 @@
 <tr id="sample-row-{{ sample.id }}" data-id="{{ sample.id }}" class="sample-row">
     <th scope="row">{{ sample.id }}</th>
     <td>{{ sample.name }}</td>
+    {% if browse_context == "sample-edit" %}
+    {# Plain text: a click on the row selects it #}
+    <td>{{ sample.project.identifier or sample.project.title }}</td>
+    <td>{% if sample.organism %}<span{% if sample.organism.scientific_name %} title="{{ sample.organism.scientific_name }}"{% endif %}>{{ sample.organism.name }}</span>{% endif %}</td>
+    {% endif %}
     <td>{{ status_badge(sample.status) }}</td>
     {% if browse_context == "qubit-measure" %}
     <td>
