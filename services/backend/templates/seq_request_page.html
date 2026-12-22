@@ -318,6 +318,7 @@
                 {% if current_user.is_insider and seq_request.submission_type != C.SubmissionType.QC_ONLY %}
                 {{ workflow_tile("Re-Sequence Libraries", "Clone libraries for re-sequencing. Libraries will be added to the original (this) sequencing request.", url_for('ReseqAction.Begin', seq_request_id=seq_request.id), img="redo.svg") }}
                 {{ workflow_tile("Edit Libraries", "Make changes to libraries.", url_for('RelibWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-pencil-square") }}
+                {{ workflow_tile("Cancel Libraries", "Reject, fail or archive several libraries at once and update their requests.", url_for('LibraryCancelWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-x-octagon") }}
                 {{ workflow_tile("Edit Sample Links", "Add, remove or create samples of libraries and change their multiplexing.", url_for('SampleLinksWorkflow.Begin', seq_request_id=seq_request.id), bi="bi-diagram-3") }}
                 {% endif %}
             </div>

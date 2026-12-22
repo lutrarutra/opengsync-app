@@ -16,6 +16,7 @@ from . import index_check
 from . import sample_submission_layout
 from . import sample_links
 from . import sample_edit
+from . import library_cancel
 
 __all__ = [
     "library_annotation",
@@ -35,4 +36,5 @@ __all__ = [
     "sample_submission_layout",
     "sample_links",
     "sample_edit",
+    "library_cancel",
 ]

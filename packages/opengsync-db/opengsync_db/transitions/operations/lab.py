@@ -94,6 +94,18 @@ REMOVE_POOL_LIBRARY = operation(
     where=[B + "routes/htmx/pools.py:remove_library_from_pool", B + "routes/htmx/pools.py:remove_libraries_from_pool"],
 )
 
+CANCEL_LIBRARIES = operation(
+    "library.cancel", "Cancel libraries", K.WORKFLOW, None,
+    effect(E.LIBRARY, ANY, LB.cancelled(), when="chosen status"),
+    effect(E.SEQ_REQUEST, ANY, RQ.ARCHIVED, via="libraries.seq_request",
+           when="all libraries of the request are FAILED, REJECTED or ARCHIVED, and it is not FAILED or REJECTED itself"),
+    effect(E.PROJECT, below(PJ.DELIVERED), PJ.DELIVERED, via="libraries.sample_links.sample.project",
+           when="all libraries of the project are finished and at least one is SHARED"),
+    where=[B + "forms/workflows/library_cancel/ConfirmForm.py", DB + "core/actions.py:cancel_libraries"],
+    doc="All other requests and projects follow the status worker's rules right away; "
+        "those changes are recorded as runs of the worker rule, started by this one.",
+)
+
 QUBIT = operation(
     "qc.qubit", "Qubit measurement", K.WORKFLOW, None,
     effect(E.POOL, PL.ACCEPTED, PL.STORED, when="pool was measured"),

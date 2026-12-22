@@ -46,6 +46,12 @@ class LibraryStatus(ExtendedEnum):
         return frozenset([cls.SHARED, cls.QC_COMPLETED, cls.QC_FAILED, cls.FAILED, cls.REJECTED, cls.ARCHIVED])
 
     @classmethod
+    def cancelled(cls) -> frozenset["LibraryStatus"]:
+        """Statuses a library can be cancelled with. A request whose libraries are all cancelled is archived by the
+        Cancel Libraries workflow (not by the status worker). ARCHIVED also counts as sequenced."""
+        return frozenset([cls.FAILED, cls.REJECTED, cls.ARCHIVED])
+
+    @classmethod
     def qc_in_prep(cls) -> frozenset["LibraryStatus"]:
         """Statuses of a library in an open QC prep: awaiting QC, or marked failed (prep-table 'x') until completion."""
         return frozenset([cls.QC_PENDING, cls.QC_FAILED])

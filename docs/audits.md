@@ -173,6 +173,7 @@ Intermediate steps (select samples, parse/upload a table, barcode input and matc
 | Lane QC | `POST /htmx/workflows/lane-qc/q-c-lanes`, `POST /htmx/workflows/lane-qc/unified-q-c-lanes` | `lane` |
 | Reindex | `POST /htmx/workflows/reindex/complete-reindex` | `library`, `library_index`, `comment` |
 | Relib | `POST /htmx/workflows/relib/library-edit-table` | `library` |
+| Cancel libraries | `POST /htmx/workflows/library-cancel/confirm` | `comment` (statuses are in the status history) |
 | Split project | `POST /htmx/workflows/split-project/confirm-split` | `project`, `sample` |
 | Merge pools | `POST /htmx/workflows/merge-pools/merge-pools` | — |
 | Mux prep | `POST /htmx/workflows/mux-prep/{flex-mux,flex-a-b-c,oligo-mux,o-c-m-mux}` | — |

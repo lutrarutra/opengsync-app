@@ -6,7 +6,7 @@ import sqlalchemy.orm
 from sqlalchemy.orm import Session
 
 from .. import models, exceptions, categories as C, queries as Q, utc_now
-from ..transitions import run_operation, request as request_ops, create as create_ops, lab as lab_ops, release as release_ops
+from ..transitions import run_operation, request as request_ops, create as create_ops, lab as lab_ops, release as release_ops, settle
 
 def link_sample_library(
     session: Session, sample_id: int, library_id: int,
@@ -459,6 +459,71 @@ def remove_library_from_prep(
         if flush:
             session.flush()
     return lab_prep
+
+
+@dataclass(frozen=True)
+class LibraryCancellation:
+    """What cancelling libraries changes (`plan_library_cancellation`)."""
+    status: C.LibraryStatus
+    libraries: list[models.Library]
+    seq_requests: list[models.SeqRequest]
+    projects: list[models.Project]
+    changes: list[settle.PlannedChange]
+    """Status changes of the requests and projects, in the order they are applied."""
+
+    @property
+    def changed_libraries(self) -> list[models.Library]:
+        return [library for library in self.libraries if library.status != self.status]
+
+
+def plan_library_cancellation(
+    session: Session, libraries: Sequence[models.Library], status: C.LibraryStatus
+) -> LibraryCancellation:
+    """What `cancel_libraries` would do with these libraries. Changes nothing."""
+    if status not in C.LibraryStatus.cancelled():
+        raise exceptions.InvalidOperation(f"Libraries cannot be cancelled with status {status.name}.")
+    library_ids = [library.id for library in libraries]
+    seq_requests = {library.seq_request_id: library.seq_request for library in libraries}
+    projects = session.scalars(
+        sa.select(models.Project).where(models.Project.id.in_(
+            sa.select(models.Sample.project_id)
+            .join(models.links.SampleLibraryLink, models.links.SampleLibraryLink.sample_id == models.Sample.id)
+            .where(models.links.SampleLibraryLink.library_id.in_(library_ids))
+        )).order_by(models.Project.id)
+    ).all()
+    ordered_requests = [seq_requests[id] for id in sorted(seq_requests)]
+    return LibraryCancellation(
+        status=status, libraries=list(libraries), seq_requests=ordered_requests, projects=list(projects),
+        changes=settle.plan(session, ordered_requests, projects, {id: status for id in library_ids}),
+    )
+
+
+def cancel_libraries(
+    session: Session, libraries: Sequence[models.Library], status: C.LibraryStatus, author: models.User,
+    comment: str | None = None,
+) -> LibraryCancellation:
+    """Sets the libraries to FAILED, REJECTED or ARCHIVED. A request whose libraries are then all cancelled is
+    ARCHIVED, and a project whose remaining libraries are shared is DELIVERED; everything else follows the status
+    worker's rules right away. The comment is kept in the
+    status history and added once to every request of the libraries. The libraries stay in their pools."""
+    cancellation = plan_library_cancellation(session, libraries, status)
+    comment = comment.strip() if comment else None
+    with run_operation(session, lab_ops.CANCEL_LIBRARIES, actor_id=author.id, comment=comment):
+        for library in cancellation.changed_libraries:
+            library.status = status
+            session.add(library)
+        session.flush()
+        for change in cancellation.changes:
+            if change.operation == lab_ops.CANCEL_LIBRARIES:
+                change.obj.status = change.dst
+                session.flush()
+            else:
+                with run_operation(session, change.operation, subject=change.obj):
+                    change.obj.status = change.dst
+        if comment:
+            for seq_request in cancellation.seq_requests:
+                session.add(Q.comment.create(text=comment, author=author, seq_request_id=seq_request.id))
+    return cancellation
 
 
 def delete_lab_prep(session: Session, lab_prep: models.LabPrep) -> None:

@@ -9,7 +9,7 @@ import pytest
 from opengsync_db import SyncDBHandler
 from opengsync_db.categories import ExperimentWorkFlow, ExperimentStatus, RunStatus
 
-from ..db.create_units import create_user, create_experiment, create_seq_run
+from ..db.create_units import create_user, create_experiment, create_library, create_seq_request, create_seq_run
 
 
 @pytest.fixture  # type: ignore[attr-defined]
@@ -93,3 +93,25 @@ def test_rules_are_recorded_as_worker_runs(_db_handler: SyncDBHandler, update_st
     session.commit()
     # nothing changed, so no new runs (they are created on the first change only)
     assert session.execute(sa.select(sa.func.count()).select_from(models.OperationRun)).scalar_one() == count
+
+
+def test_cancelled_requests_are_left_to_the_cancel_workflow(_db_handler: SyncDBHandler, update_statuses):
+    from opengsync_db import actions
+    from opengsync_db.categories import LibraryStatus, SeqRequestStatus
+
+    session = _db_handler.session
+    user = create_user(session)
+    by_hand, by_workflow = create_seq_request(session, user), create_seq_request(session, user)
+    failed, pooled = create_library(session, user, by_hand), create_library(session, user, by_workflow)
+    by_hand.status = by_workflow.status = SeqRequestStatus.PREPARED
+    failed.status, pooled.status = LibraryStatus.FAILED, LibraryStatus.POOLED
+    session.commit()
+
+    session.info["transitions.mode"] = "strict"
+    actions.cancel_libraries(session, [pooled], LibraryStatus.ARCHIVED, author=user)
+    session.commit()
+    update_statuses(_db_handler)
+    session.commit()
+
+    assert by_hand.status == SeqRequestStatus.PREPARED  # not a rule of the worker
+    assert by_workflow.status == SeqRequestStatus.ARCHIVED  # not re-opened

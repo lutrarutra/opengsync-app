@@ -250,7 +250,7 @@ Table `seq_request`, enum `SeqRequestStatus`.
 | FINISHED | 6 | Sequencing data is shared with the requestor | `prep.complete`, `worker.request_finished` |
 | FAILED | 10 | Request failed | ⚠️ never set anywhere |
 | REJECTED | 11 | Request was rejected | `request.reject` |
-| ARCHIVED | 12 | Request was archived | `request.archive` |
+| ARCHIVED | 12 | Request was archived | `request.archive`, `library.cancel` |
 
 ```mermaid
 stateDiagram-v2
@@ -269,7 +269,7 @@ stateDiagram-v2
     SAMPLES_RECEIVED --> PREPARED : worker.request_prepared
     [*] --> DRAFT : request.create, request.clone
     any --> ACCEPTED : request.accept
-    any --> ARCHIVED : request.archive
+    any --> ARCHIVED : request.archive, library.cancel
     any --> DRAFT : request.return, request.unarchive
     any --> FINISHED : prep.complete
     any --> PREPARED : receipt.store_samples, prep.complete
@@ -286,7 +286,7 @@ Table `project`, enum `ProjectStatus`.
 | DRAFT | 0 | Project has been created but no samples have been submitted for sequencing. | `request.complete_sas`, `project.unarchive` |
 | PROCESSING | 1 | Project is being worked on in the lab. | `request.complete_sas`, `request.accept`, `project.unarchive`, `worker.project_reopen` |
 | SEQUENCED | 2 | All libraries are sequenced. We are working on data processing. | `worker.project_sequenced` |
-| DELIVERED | 3 | Project is completed and data is delivered. | `project.share_data`, `api.release_project`, `project.mark_shared`, `project.complete`, `project.unarchive` |
+| DELIVERED | 3 | Project is completed and data is delivered. | `library.cancel`, `project.share_data`, `api.release_project`, `project.mark_shared`, `project.complete`, `project.unarchive` |
 | ARCHIVED | 11 | Data is archived. | `project.archive` |
 
 ```mermaid
@@ -296,10 +296,10 @@ stateDiagram-v2
     ARCHIVED --> DRAFT : project.unarchive
     ARCHIVED --> PROCESSING : project.unarchive, worker.project_reopen
     DELIVERED --> PROCESSING : worker.project_reopen
-    DRAFT --> DELIVERED : project.share_data, api.release_project, project.mark_shared
-    PROCESSING --> DELIVERED : project.share_data, api.release_project, project.mark_shared
+    DRAFT --> DELIVERED : library.cancel, project.share_data, api.release_project, project.mark_shared
+    PROCESSING --> DELIVERED : library.cancel, project.share_data, api.release_project, project.mark_shared
     PROCESSING --> SEQUENCED : worker.project_sequenced
-    SEQUENCED --> DELIVERED : project.share_data, api.release_project, project.mark_shared
+    SEQUENCED --> DELIVERED : library.cancel, project.share_data, api.release_project, project.mark_shared
     SEQUENCED --> PROCESSING : worker.project_reopen
     [*] --> DRAFT : request.complete_sas
     [*] --> PROCESSING : request.complete_sas
@@ -348,9 +348,9 @@ Table `library`, enum `LibraryStatus`.
 | POOLED | 5 | Library is prepared and pooled and ready for sequencing | `request.complete_sas`, `pool.clone`, `request.clone`, `request.accept`, `receipt.store_samples`, `prep.pool_libraries` |
 | SEQUENCED | 6 | Sequencing is finished | `api.lane_reads`, `worker.rf_folder_missing`, `worker.rf_run_finished`, `worker.rf_folder_back`, `worker.library_sequenced` |
 | SHARED | 7 | Sequencing data is shared with the customer(s) | `project.share_data`, `api.release_project`, `project.mark_shared` |
-| FAILED | 10 | Sequencing of the library could not be completed | `prep.upload_table`, `prep.pool_libraries` |
-| REJECTED | 11 | Library was not accepted to be sequenced by staff | `request.reject` |
-| ARCHIVED | 12 | Library is sequenced and the data is archived | by hand only (edit form or chosen status) |
+| FAILED | 10 | Sequencing of the library could not be completed | `prep.upload_table`, `prep.pool_libraries`, `library.cancel` |
+| REJECTED | 11 | Library was not accepted to be sequenced by staff | `request.reject`, `library.cancel` |
+| ARCHIVED | 12 | Library is sequenced and the data is archived | `library.cancel` |
 | REMOVED | 13 | Library was removed | by hand only (edit form or chosen status) |
 | QC_PENDING | 14 | Library is awaiting quality control | `prep.add_libraries`, `prep.upload_table`, `prep.uncomplete` |
 | QC_COMPLETED | 15 | Quality control is completed for the library | `prep.complete` |
@@ -395,8 +395,10 @@ stateDiagram-v2
     [*] --> PREPARING : library.reseq_single
     [*] --> STORED : request.clone, library.reseq
     [*] --> SUBMITTED : request.complete_sas
-    any --> FAILED : prep.upload_table, prep.pool_libraries
+    any --> ARCHIVED : library.cancel
+    any --> FAILED : prep.upload_table, prep.pool_libraries, library.cancel
     any --> POOLED : request.accept, receipt.store_samples, prep.pool_libraries
+    any --> REJECTED : library.cancel
     any --> STORED : receipt.store_samples
 ```
 
@@ -599,6 +601,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `library.reseq`<br>Re-sequence libraries | Action | Library: new → ACCEPTED, STORED — STORED if indexed, else ACCEPTED | — | `services/backend/server/forms/actions/ReseqAction.py` |
 | `library.reseq_single`<br>Re-sequence one library | Action | Library: new → PREPARING | — | `services/backend/server/routes/htmx/seq_requests.py` |
+| `library.cancel`<br>Cancel libraries | Workflow | Library: any → FAILED, REJECTED, ARCHIVED — chosen status<br>Request: any → ARCHIVED <sub>via `libraries.seq_request`</sub> — all libraries of the request are FAILED, REJECTED or ARCHIVED, and it is not FAILED or REJECTED itself<br>Project: < DELIVERED → DELIVERED <sub>via `libraries.sample_links.sample.project`</sub> — all libraries of the project are finished and at least one is SHARED | All other requests and projects follow the status worker's rules right away; those changes are recorded as runs of the worker rule, started by this one. | `services/backend/server/forms/workflows/library_cancel/ConfirmForm.py`<br>`packages/opengsync-db/opengsync_db/core/actions.py:cancel_libraries` |
 
 ### Receipt
 

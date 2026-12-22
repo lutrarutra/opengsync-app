@@ -1,0 +1,111 @@
+{% from "components/status_badge.jinja2" import status_badge %}
+{% macro status_changes(record, changes) %}
+    {{ status_badge(record.status) }}
+    {% for change in changes %}
+    <i class="bi bi-arrow-right"></i> {{ status_badge(change.dst) }}
+    {% else %}
+    <span class="text-muted">no change</span>
+    {% endfor %}
+{% endmacro %}
+<div class="modal-content" id="library-cancel-confirm-container">
+    <div class="modal-header">
+        <h1 class="modal-title fs-5">Cancel Libraries (Review)</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    </div>
+    <div class="modal-body">
+        {{ form.csrf_token.render() }}
+        {{ form.render_general_errors() }}
+        {% if in_experiment %}
+        <div class="alert alert-warning py-2 mb-2">
+            <i class="bi bi-exclamation-triangle"></i>
+            {{ in_experiment | length }} of the libraries {{ "are" if in_experiment | length != 1 else "is" }} in a pool that is assigned to an experiment and will still be sequenced with it.
+        </div>
+        {% endif %}
+        {% if never_sequenced %}
+        <div class="alert alert-warning py-2 mb-2">
+            <i class="bi bi-exclamation-triangle"></i>
+            Archived libraries count as sequenced, but {{ never_sequenced | length }} of these {{ "were" if never_sequenced | length != 1 else "was" }} never sequenced. Use Rejected or Failed if they should not count.
+        </div>
+        {% endif %}
+        <p class="text-muted">Libraries stay in their pools.</p>
+
+        <h5>Requests</h5>
+        <table class="table table-sm align-middle" id="library-cancel-requests">
+            <thead><tr><th>Request</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody>
+                {% for row in requests %}
+                <tr>
+                    <td>{{ row.record.name }}</td>
+                    <td>{{ status_changes(row.record, row.changes) }}</td>
+                    <td class="text-muted">{{ row.changes | map(attribute="reason") | join("; ") }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if projects %}
+        <h5>Projects</h5>
+        <table class="table table-sm align-middle" id="library-cancel-projects">
+            <thead><tr><th>Project</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody>
+                {% for row in projects %}
+                <tr>
+                    <td>{{ row.record.title }}</td>
+                    <td>{{ status_changes(row.record, row.changes) }}</td>
+                    <td class="text-muted">{{ row.changes | map(attribute="reason") | join("; ") }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <h5>Comment</h5>
+        {% if comment %}
+        <p class="text-muted mb-1">Added to {{ requests | length }} request{{ "s" if requests | length != 1 else "" }} (visible to the customer) and to the status history:</p>
+        <blockquote class="border-start ps-3" style="white-space: pre-wrap;">{{ comment }}</blockquote>
+        {% else %}
+        <p class="text-muted">No comment.</p>
+        {% endif %}
+
+        <h5>Libraries</h5>
+        <table class="table table-sm align-middle" id="library-cancel-libraries">
+            <thead><tr><th>ID</th><th>Name</th><th>Pool</th><th>Status</th></tr></thead>
+            {% for row in requests %}
+            <tbody>
+                <tr class="table-active"><th colspan="4">{{ row.record.name }}</th></tr>
+                {% for library in plan.libraries if library.seq_request_id == row.record.id %}
+                <tr>
+                    <td>{{ library.id }}</td>
+                    <td>{{ library.name }}</td>
+                    <td>{{ library.pool.name if library.pool else "" }}</td>
+                    <td>
+                        {{ status_badge(library.status) }}
+                        {% if library.status != plan.status %}
+                        <i class="bi bi-arrow-right"></i> {{ status_badge(plan.status) }}
+                        {% else %}
+                        <span class="text-muted">no change</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            {% endfor %}
+        </table>
+    </div>
+    <div class="modal-footer">
+        <div class="footer-id">
+            {{ form.workflow.uuid }}
+        </div>
+        <div class="footer-info">
+            {{ plan.changed_libraries | length }} of {{ plan.libraries | length }} libraries change.
+        </div>
+        <div class="footer-controls">
+            <button type="button" class="btn btn-warning"
+            hx-target="#library-cancel-confirm-container" hx-swap="outerHTML"
+            hx-get="{{ form.previous_url }}">Back</button>
+            <button type="button" class="btn btn-danger" id="submit-library-cancel-confirm-btn"
+            hx-include="#library-cancel-confirm-container" hx-target="#library-cancel-confirm-container" hx-swap="outerHTML"
+            hx-post="{{ form.post_url }}">Confirm</button>
+        </div>
+    </div>
+</div>
