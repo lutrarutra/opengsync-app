@@ -4,7 +4,7 @@ import json
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Body, Depends, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from loguru import logger
@@ -111,6 +111,7 @@ def login_options(
 def login_verify(
     request: Request,
     credential: dict[str, Any] = Body(...),
+    redirect: str | None = Query(default=None, alias=auth.REDIRECT_PARAM),
     session: SyncSession = Depends(dependencies.db_session),
     r: rds.RedisClient = Depends(dependencies.redis),
 ):
@@ -156,7 +157,7 @@ def login_verify(
     passkey.last_used_utc = dt.datetime.now(dt.timezone.utc)
     auth.record_login(user)
 
-    resp = JSONResponse({"redirect": str(responses.url_for("dashboard"))})
+    resp = JSONResponse({"redirect": str(auth.redirect_url(request, redirect))})
     auth.set_login_cookie(resp, user)
     resp.set_cookie(
         key="flash_message",

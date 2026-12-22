@@ -15,7 +15,7 @@
     </div>
 </div>
 <div class="page-content">
-    <div hx-get="{{ url_for('LoginForm.Render') }}" hx-trigger="intersect once" hx-swap="outerHTML">
+    <div hx-get="{{ url_for('LoginForm.Render') }}{% if login_redirect %}?{{ {'redirect': login_redirect} | urlencode }}{% endif %}" hx-trigger="intersect once" hx-swap="outerHTML">
         {{ spinner() }}
     </div>
 </div>

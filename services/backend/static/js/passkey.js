@@ -143,9 +143,18 @@
         await finishLogin(credential);
     }
 
+    function loginVerifyURL() {
+        // The login form's hidden "redirect" field: the page to return to after signing in.
+        const redirect = document.querySelector(".passkey-login-form input[name='redirect']")?.value;
+        if (!redirect) return config.loginVerify;
+        const url = new URL(config.loginVerify, window.location.origin);
+        url.searchParams.set("redirect", redirect);
+        return url.pathname + url.search;
+    }
+
     async function finishLogin(credential) {
         try {
-            const data = await postJSON(config.loginVerify, credentialToJSON(credential));
+            const data = await postJSON(loginVerifyURL(), credentialToJSON(credential));
             window.location.href = data.redirect;
         } catch (e) {
             if (e.data?.unknown_credential && PublicKeyCredential.signalUnknownCredential) {

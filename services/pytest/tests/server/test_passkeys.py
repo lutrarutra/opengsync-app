@@ -1,7 +1,9 @@
 """Passkeys (WebAuthn): registration, login, CSRF, management and password-reset cleanup."""
 
 from typing import Any
+from urllib.parse import urlencode
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, queries as Q, models
@@ -223,6 +225,24 @@ def test_login_with_passkey(client: TestClient, session: SyncSession, user, user
     assert passkey.last_used_utc is not None
     session.expire_all()
     assert user.last_login is not None
+
+
+@pytest.mark.parametrize(("target", "expected"), [
+    ("/pools/3?tab=libraries", "/pools/3?tab=libraries"),
+    ("//evil.example/x", None),
+])
+def test_login_with_passkey_follows_redirect(client: TestClient, user, user_token: str, target: str, expected: str | None):
+    authenticator = SoftAuthenticator()
+    assert _register(client, user_token, authenticator).status_code == 200
+
+    response = _post_json(client, f"{LOGIN_VERIFY}?{urlencode({'redirect': target})}", authenticator.get(_login_options(client)))
+
+    assert response.status_code == 200, response.text
+    redirect = response.json()["redirect"]
+    if expected is None:
+        assert "evil.example" not in redirect and redirect.endswith("/")
+    else:
+        assert redirect == expected
 
 
 def test_login_token_from_passkey_authenticates(client: TestClient, user, user_token: str):

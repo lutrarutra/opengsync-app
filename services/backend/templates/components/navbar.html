@@ -107,7 +107,12 @@
             </div>
         </div>
         {% else %}
-        <a class="btn sign-in-btn" href="{{ url_for('login_page') }}"><i class="bi bi-box-arrow-in-right"></i> Sign In</a>
+        {# back to this page after signing in; the login page ignores anything that is not an app page #}
+        {% set login_url = url_for('login_page') %}
+        {% if request and not request.url.path.startswith('/auth/') %}
+        {% set login_url = login_url ~ '?' ~ {'redirect': request.url.path ~ ('?' ~ request.url.query if request.url.query else '')} | urlencode %}
+        {% endif %}
+        <a class="btn sign-in-btn" href="{{ login_url }}"><i class="bi bi-box-arrow-in-right"></i> Sign In</a>
         {% endif %}
     </div>
 </nav>

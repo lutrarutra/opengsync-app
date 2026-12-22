@@ -18,6 +18,7 @@ def error_response(
     message: str,
     category: Literal["info", "success", "warning", "error"] = "error",
     redirect_endpoint: str | None = None,
+    redirect_params: dict[str, str] | None = None,
 ) -> Response:
     """Build a request-safe JSON, HTML, or HTMX error response."""
     if request.url.path == "/api" or request.url.path.startswith("/api/"):
@@ -28,6 +29,8 @@ def error_response(
     with context.bind(request):
         if redirect_endpoint is not None:
             redirect = responses.url_for(redirect_endpoint)
+            if redirect_params:
+                redirect = redirect.include_query_params(**redirect_params)
             if request.headers.get("HX-Request") == "true":
                 return responses.htmx_response(redirect=redirect, flash=flash)
             return responses.html_response(redirect=redirect, flash=flash)
@@ -105,9 +108,14 @@ class UserNotAuthenticatedException(HTTPException):
 
     @staticmethod
     def Handler(request: Request, e: "UserNotAuthenticatedException") -> Response:
+        from . import auth
+
+        # Back to the page the user asked for once they have signed in.
+        page = auth.request_page(request)
         response = error_response(
             request, status.HTTP_401_UNAUTHORIZED, e.detail,
             category="warning", redirect_endpoint="login_page",
+            redirect_params={auth.REDIRECT_PARAM: page} if page and page != "/" else None,
         )
         response.delete_cookie(key="access_token", path="/", samesite="lax")
         response.delete_cookie(key="csrf_token", path="/", samesite="lax")

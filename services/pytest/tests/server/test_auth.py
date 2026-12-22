@@ -1,8 +1,12 @@
 import datetime as dt
+from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opengsync_db import SyncSession, categories as C
+
+from server.core import auth as core_auth
 
 from ._http import auth, get, post_form
 
@@ -179,3 +183,94 @@ def test_share_status_online_degraded_offline(client: TestClient, tmp_path):
     finally:
         config.settings.app_config.canary_files.clear()
         config.settings.app_config.canary_files.update(original)
+
+
+# ---- ?redirect= after signing in ----------------------------------------------------
+
+@pytest.mark.parametrize("target", ["/", "/pools/", "/pools/3?tab=libraries", "/help"])
+def test_safe_redirect_accepts_app_pages(target: str):
+    assert core_auth.safe_redirect(target) == target
+
+
+@pytest.mark.parametrize("target", [
+    None, "", "pools", "https://evil.example/", "//evil.example/x", "/\\evil.example", "\\\\evil.example",
+    "/pools\r\nSet-Cookie: x=1", "javascript:alert(1)", "/auth/login", "/auth/login?redirect=/pools/",
+    "/htmx/pools/table", "/api/health", "/api", "/" + "a" * 3000,
+])
+def test_safe_redirect_rejects_other_targets(target):
+    assert core_auth.safe_redirect(target) is None
+
+
+def _redirect_param(location: str) -> str | None:
+    return parse_qs(urlsplit(location).query).get("redirect", [None])[0]
+
+
+def test_unauthenticated_page_redirects_to_login_with_page(client: TestClient):
+    response = get(client, "/pools/?status=1")
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert "/auth/login" in location
+    assert _redirect_param(location) == "/pools/?status=1"
+
+
+def test_unauthenticated_dashboard_has_no_redirect(client: TestClient):
+    response = get(client, "/")
+    assert _redirect_param(response.headers["location"]) is None
+
+
+def test_unauthenticated_htmx_redirects_back_to_browser_page(client: TestClient):
+    response = get(client, "/htmx/pools/render-table-page", htmx=True, headers={"HX-Current-URL": "http://testserver/pools/?x=1"})
+    location = response.headers.get("HX-Redirect", "")
+    assert "/auth/login" in location
+    assert _redirect_param(location) == "/pools/?x=1"
+
+
+def test_login_page_passes_redirect_to_form(client: TestClient):
+    page = get(client, "/auth/login", params={"redirect": "/pools/"})
+    assert page.status_code == 200
+    assert "redirect=%2Fpools%2F" in page.text
+
+    form = get(client, "/htmx/auth/login", htmx=True, params={"redirect": "/pools/"})
+    assert 'name="redirect"' in form.text
+    assert 'value="/pools/"' in form.text
+
+
+def test_login_page_drops_unsafe_redirect(client: TestClient):
+    form = get(client, "/htmx/auth/login", htmx=True, params={"redirect": "//evil.example"})
+    assert "evil.example" not in form.text
+
+
+def test_login_redirects_to_requested_page(client: TestClient, user):
+    response = post_form(
+        client, "/htmx/auth/login",
+        {"email": user.email, "password": "testpassword", "redirect": "/pools/3?tab=libraries"},
+        htmx=True,
+    )
+    assert response.headers.get("HX-Redirect") == "/pools/3?tab=libraries"
+
+
+def test_login_ignores_offsite_redirect(client: TestClient, user):
+    response = post_form(
+        client, "/htmx/auth/login",
+        {"email": user.email, "password": "testpassword", "redirect": "//evil.example/x"},
+        htmx=True,
+    )
+    location = response.headers.get("HX-Redirect", "")
+    assert "evil.example" not in location
+    assert urlsplit(location).path == "/"
+
+
+def test_login_page_when_signed_in_follows_redirect(client: TestClient, user_token: str):
+    response = client.get("/auth/login", params={"redirect": "/pools/"}, headers=auth(user_token), follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/pools/"
+
+
+def test_login_page_when_signed_in_ignores_offsite_redirect(client: TestClient, user_token: str):
+    response = client.get("/auth/login", params={"redirect": "https://evil.example"}, headers=auth(user_token), follow_redirects=False)
+    assert response.status_code == 303
+    assert "evil.example" not in response.headers["location"]
+
+
+def test_sign_in_link_returns_to_current_page(client: TestClient):
+    assert "/auth/login?redirect=%2Fhelp" in client.get("/help").text
